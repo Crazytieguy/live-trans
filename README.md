@@ -101,6 +101,14 @@ cargo run --release
 - Check your Client ID and Secret are correct
 - Try removing `.spotify_cache` file and re-authenticating
 
+## Technical Details
+
+- **Built with Rust 2024 edition** for the latest language features
+- Uses latest stable versions of all dependencies (as of Oct 2025)
+- Zero clippy warnings - clean, idiomatic Rust code
+- Proper error handling throughout - no unwraps in production paths
+- Environment variable support via dotenvy
+
 ## License
 
 MIT

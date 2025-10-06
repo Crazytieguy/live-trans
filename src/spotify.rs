@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
 use rspotify::{
     model::{CurrentlyPlayingContext, PlayableItem},
     prelude::*,
@@ -42,7 +42,13 @@ impl SpotifyClient {
         let code = Self::get_auth_code_from_user()?;
         spotify.request_token(&code).await?;
 
-        let token = spotify.token.lock().await.unwrap().clone().unwrap();
+        let token = spotify
+            .token
+            .lock()
+            .await
+            .expect("Token lock poisoned")
+            .clone()
+            .ok_or_else(|| anyhow!("Token not available after authentication"))?;
         let session = Self::create_librespot_session(&token).await?;
 
         Ok(SpotifyClient {
@@ -79,7 +85,14 @@ impl SpotifyClient {
     }
 
     pub async fn get_currently_playing(&self) -> Result<Option<CurrentlyPlaying>> {
-        if self.client.token.lock().await.unwrap().is_none() {
+        if self
+            .client
+            .token
+            .lock()
+            .await
+            .expect("Token lock poisoned")
+            .is_none()
+        {
             anyhow::bail!("Not authenticated");
         }
 

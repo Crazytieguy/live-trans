@@ -9,7 +9,7 @@ use tokio::time::sleep;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    dotenv::dotenv().ok();
+    dotenvy::dotenv().ok();
 
     let spotify = spotify::SpotifyClient::new().await?;
     let translator = translation::Translator::new()?;
