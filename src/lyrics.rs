@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use librespot_core::spotify_id::SpotifyId;
 use serde::Deserialize;
 
 #[derive(Debug, Clone)]
@@ -32,47 +33,36 @@ struct LyricLineRaw {
 
 pub async fn fetch_lyrics(
     session: &librespot_core::Session,
-    track_id: &str,
+    track_id: &SpotifyId,
 ) -> Result<Vec<LyricLine>> {
-    let token = session.token_provider().get_token("playlist-read").await?;
-    let access_token = token.access_token;
+    let response = session
+        .spclient()
+        .get_lyrics(track_id)
+        .await
+        .context("Failed to fetch lyrics from Spotify")?;
 
-    let track_id = track_id.replace("spotify:track:", "");
-
-    let url = format!(
-        "https://spclient.wg.spotify.com/color-lyrics/v2/track/{}?format=json&vocalRemoval=false",
-        track_id
-    );
-
-    let client = reqwest::Client::new();
-    let response = client
-        .get(&url)
-        .header("app-platform", "WebPlayer")
-        .header("authorization", format!("Bearer {}", access_token))
-        .send()
-        .await?;
-
-    if !response.status().is_success() {
-        anyhow::bail!("Failed to fetch lyrics: HTTP {}", response.status());
-    }
-
-    let lyrics_response: LyricsResponse = response.json().await?;
+    let lyrics_response: LyricsResponse = serde_json::from_slice(&response)
+        .context("Failed to parse lyrics response")?;
 
     if lyrics_response.lyrics.sync_type != "LINE_SYNCED" {
-        anyhow::bail!("Lyrics are not time-synchronized");
+        anyhow::bail!("This track doesn't have time-synchronized lyrics");
     }
 
     let mut lyric_lines = Vec::new();
     let raw_lines = &lyrics_response.lyrics.lines;
 
     for (i, line) in raw_lines.iter().enumerate() {
-        let start_time_ms: u64 = line.start_time_ms.parse()
+        let start_time_ms: u64 = line
+            .start_time_ms
+            .parse()
             .context("Failed to parse start time")?;
 
         let end_time_ms: u64 = if let Some(end) = &line.end_time_ms {
             end.parse().context("Failed to parse end time")?
         } else if i + 1 < raw_lines.len() {
-            raw_lines[i + 1].start_time_ms.parse()
+            raw_lines[i + 1]
+                .start_time_ms
+                .parse()
                 .context("Failed to parse next start time")?
         } else {
             start_time_ms + 3000

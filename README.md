@@ -74,16 +74,18 @@ cargo run --release
 ## How It Works
 
 1. **Detection**: Uses Spotify Web API to detect currently playing track
-2. **Lyrics**: Fetches time-synchronized lyrics via Spotify's internal lyrics API (using librespot)
-3. **Translation**: Translates all lyrics using DeepL API when a new song starts
-4. **Display**: Shows lyrics in real-time, highlighting the current line based on playback position
+2. **Lyrics**: Fetches time-synchronized lyrics via librespot's SpClient API
+3. **Translation**: Translates lyrics using DeepL API
+4. **Caching**: Stores translated lyrics to avoid re-fetching/re-translating
+5. **Display**: Real-time synchronized display with highlighted current line
 
 ## Notes
 
-- Requires Spotify Premium (for API access)
-- Only works with songs that have time-synchronized lyrics on Spotify
-- Lyrics are fetched via Spotify's internal API (use at your own risk)
-- The app polls Spotify every 500ms for playback updates
+- Requires Spotify Premium
+- Only works with songs that have time-synchronized lyrics
+- Lyrics are fetched via librespot (unofficial but widely used)
+- Cached lyrics persist for the session - replay songs without re-fetching
+- Polls Spotify every 500ms for smooth synchronization
 
 ## Troubleshooting
 
@@ -103,11 +105,18 @@ cargo run --release
 
 ## Technical Details
 
-- **Built with Rust 2024 edition** for the latest language features
-- Uses latest stable versions of all dependencies (as of Oct 2025)
-- Zero clippy warnings - clean, idiomatic Rust code
-- Proper error handling throughout - no unwraps in production paths
-- Environment variable support via dotenvy
+### Code Quality
+- **Rust 2024 edition** - Latest language features and improvements
+- **Zero clippy warnings** - Clean, idiomatic Rust throughout
+- **Type-safe** - Uses `SpotifyId` type for proper track identification
+- **No unwraps** - Proper error handling with contextual messages
+- **Latest dependencies** - All crates updated to current stable versions
+
+### Architecture
+- **Official APIs** - Uses librespot's `SpClient::get_lyrics()` instead of manual HTTP
+- **Smart caching** - Lyrics and translations cached in-memory per session
+- **Efficient polling** - 500ms update interval for smooth synchronization
+- **Clean separation** - Modular design: spotify, lyrics, translation, display
 
 ## License
 

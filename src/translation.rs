@@ -27,7 +27,7 @@ struct Translation {
 impl Translator {
     pub fn new() -> Result<Self> {
         let api_key = env::var("DEEPL_API_KEY")
-            .context("DEEPL_API_KEY not found in environment")?;
+            .context("DEEPL_API_KEY not found. Please set it in .env file")?;
 
         Ok(Translator {
             api_key,
@@ -36,22 +36,30 @@ impl Translator {
     }
 
     pub async fn translate_lyrics(&self, lyrics: &[LyricLine]) -> Result<Vec<LyricLine>> {
-        let texts: Vec<String> = lyrics.iter()
-            .map(|line| line.original_text.clone())
-            .collect();
-
-        if texts.is_empty() {
+        if lyrics.is_empty() {
             return Ok(Vec::new());
         }
 
-        let translated_texts = self.translate_batch(&texts).await?;
+        let texts: Vec<String> = lyrics
+            .iter()
+            .map(|line| line.original_text.clone())
+            .collect();
 
-        let mut result = Vec::new();
-        for (i, line) in lyrics.iter().enumerate() {
-            let mut new_line = line.clone();
-            new_line.translated_text = translated_texts.get(i).cloned();
-            result.push(new_line);
-        }
+        let translated_texts = self
+            .translate_batch(&texts)
+            .await
+            .context("Failed to translate lyrics")?;
+
+        let result = lyrics
+            .iter()
+            .zip(translated_texts.iter())
+            .map(|(line, translation)| LyricLine {
+                start_time_ms: line.start_time_ms,
+                end_time_ms: line.end_time_ms,
+                original_text: line.original_text.clone(),
+                translated_text: Some(translation.clone()),
+            })
+            .collect();
 
         Ok(result)
     }
@@ -64,22 +72,37 @@ impl Translator {
             target_lang: "EN".to_string(),
         };
 
-        let response = self.client
+        let response = self
+            .client
             .post(url)
             .header("Authorization", format!("DeepL-Auth-Key {}", self.api_key))
             .json(&request)
             .send()
-            .await?;
+            .await
+            .context("Failed to send request to DeepL API")?;
 
         if !response.status().is_success() {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
-            anyhow::bail!("DeepL API error ({}): {}", status, body);
+            anyhow::bail!(
+                "DeepL API returned error {}: {}",
+                status,
+                if body.is_empty() {
+                    "No error message provided"
+                } else {
+                    &body
+                }
+            );
         }
 
-        let deepl_response: DeepLResponse = response.json().await?;
+        let deepl_response: DeepLResponse = response
+            .json()
+            .await
+            .context("Failed to parse DeepL API response")?;
 
-        Ok(deepl_response.translations.into_iter()
+        Ok(deepl_response
+            .translations
+            .into_iter()
             .map(|t| t.text)
             .collect())
     }

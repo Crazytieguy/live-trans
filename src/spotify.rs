@@ -1,4 +1,5 @@
 use anyhow::{anyhow, Context, Result};
+use librespot_core::spotify_id::SpotifyId;
 use rspotify::{
     model::{CurrentlyPlayingContext, PlayableItem},
     prelude::*,
@@ -8,7 +9,7 @@ use rspotify::scopes;
 use std::env;
 
 pub struct CurrentlyPlaying {
-    pub track_id: String,
+    pub track_id: SpotifyId,
     pub track_name: String,
     pub artist_name: String,
     pub progress_ms: u64,
@@ -22,9 +23,9 @@ pub struct SpotifyClient {
 impl SpotifyClient {
     pub async fn new() -> Result<Self> {
         let client_id = env::var("SPOTIFY_CLIENT_ID")
-            .context("SPOTIFY_CLIENT_ID not found in environment")?;
+            .context("SPOTIFY_CLIENT_ID not found. Please set it in .env file")?;
         let client_secret = env::var("SPOTIFY_CLIENT_SECRET")
-            .context("SPOTIFY_CLIENT_SECRET not found in environment")?;
+            .context("SPOTIFY_CLIENT_SECRET not found. Please set it in .env file")?;
 
         let creds = Credentials::new(&client_id, &client_secret);
 
@@ -37,10 +38,14 @@ impl SpotifyClient {
         let spotify = AuthCodeSpotify::new(creds, oauth);
 
         let url = spotify.get_authorize_url(false)?;
-        println!("\n🎵 Please authorize this app by visiting:\n\n{}\n", url);
+        println!("\n🎵 Spotify Authorization Required");
+        println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+        println!("Please visit: {}", url);
+        println!();
 
         let code = Self::get_auth_code_from_user()?;
-        spotify.request_token(&code).await?;
+        spotify.request_token(&code).await
+            .context("Failed to authenticate with Spotify. Please check your credentials")?;
 
         let token = spotify
             .token
@@ -49,7 +54,11 @@ impl SpotifyClient {
             .expect("Token lock poisoned")
             .clone()
             .ok_or_else(|| anyhow!("Token not available after authentication"))?;
-        let session = Self::create_librespot_session(&token).await?;
+
+        let session = Self::create_librespot_session(&token).await
+            .context("Failed to create librespot session")?;
+
+        println!("✓ Successfully authenticated!\n");
 
         Ok(SpotifyClient {
             client: spotify,
@@ -59,6 +68,10 @@ impl SpotifyClient {
 
     fn get_auth_code_from_user() -> Result<String> {
         println!("After authorizing, paste the full redirect URL here:");
+        print!("> ");
+        use std::io::Write;
+        std::io::stdout().flush()?;
+
         let mut input = String::new();
         std::io::stdin().read_line(&mut input)?;
 
@@ -67,7 +80,7 @@ impl SpotifyClient {
             .split("code=")
             .nth(1)
             .and_then(|s| s.split('&').next())
-            .context("Failed to extract code from URL")?;
+            .context("Failed to extract code from URL. Make sure you pasted the full redirect URL")?;
 
         Ok(code.to_string())
     }
@@ -99,25 +112,33 @@ impl SpotifyClient {
         let currently_playing: Option<CurrentlyPlayingContext> =
             self.client.current_playing(None, None::<Vec<_>>).await?;
 
-        match currently_playing {
-            Some(context) if context.is_playing => {
-                if let Some(PlayableItem::Track(track)) = context.item {
-                    let track_id = track.id.context("Track has no ID")?.to_string();
-                    let progress_ms = context.progress.context("No progress info")?.num_milliseconds() as u64;
+        if let Some(context) = currently_playing
+            && context.is_playing
+            && let Some(PlayableItem::Track(track)) = context.item
+        {
+            let track_uri = track
+                .id
+                .context("Track has no ID")?
+                .uri();
 
-                    return Ok(Some(CurrentlyPlaying {
-                        track_id,
-                        track_name: track.name,
-                        artist_name: track
-                            .artists
-                            .first()
-                            .map(|a| a.name.clone())
-                            .unwrap_or_else(|| "Unknown Artist".to_string()),
-                        progress_ms,
-                    }));
-                }
-            }
-            _ => {}
+            let track_id = SpotifyId::from_uri(&track_uri)
+                .context("Failed to parse Spotify track ID")?;
+
+            let progress_ms = context
+                .progress
+                .context("No progress information available")?
+                .num_milliseconds() as u64;
+
+            return Ok(Some(CurrentlyPlaying {
+                track_id,
+                track_name: track.name,
+                artist_name: track
+                    .artists
+                    .first()
+                    .map(|a| a.name.clone())
+                    .unwrap_or_else(|| "Unknown Artist".to_string()),
+                progress_ms,
+            }));
         }
 
         Ok(None)
