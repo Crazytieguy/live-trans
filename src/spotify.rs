@@ -52,6 +52,7 @@ impl SpotifyClient {
 
         let token = if let Some(token) = cached_token {
             println!("✓ Using cached Spotify credentials\n");
+            *spotify.token.lock().await.expect("Token lock poisoned") = Some(token.clone());
             token
         } else {
             let url = spotify.get_authorize_url(false)?;
