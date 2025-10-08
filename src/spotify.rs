@@ -30,7 +30,7 @@ impl SpotifyClient {
         let creds = Credentials::new(&client_id, &client_secret);
 
         let oauth = OAuth {
-            redirect_uri: "http://localhost:8888/callback".to_string(),
+            redirect_uri: "http://127.0.0.1:8888/callback".to_string(),
             scopes: scopes!("user-read-currently-playing", "user-read-playback-state"),
             ..Default::default()
         };

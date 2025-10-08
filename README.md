@@ -24,7 +24,7 @@ Real-time translation of Spotify song lyrics. Display synchronized translations 
 1. Go to [Spotify Developer Dashboard](https://developer.spotify.com/dashboard)
 2. Create a new app
 3. Note your `Client ID` and `Client Secret`
-4. In app settings, add `http://localhost:8888/callback` as a Redirect URI
+4. In app settings, add `http://127.0.0.1:8888/callback` as a Redirect URI
 
 ### 2. Get DeepL API Key
 
@@ -99,7 +99,7 @@ cargo run --release
 - For paid API, use `https://api.deepl.com/v2/translate` instead of `https://api-free.deepl.com/v2/translate` in `src/translation.rs`
 
 **Spotify authentication issues:**
-- Make sure redirect URI is exactly `http://localhost:8888/callback`
+- Make sure redirect URI is exactly `http://127.0.0.1:8888/callback` (use IP, not "localhost")
 - Check your Client ID and Secret are correct
 - Try removing `.spotify_cache` file and re-authenticating
 
