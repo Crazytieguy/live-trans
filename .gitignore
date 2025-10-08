@@ -1,6 +1,8 @@
 /target
 .env
 .spotify_cache
+.spotify_token_cache.json
+debug.log
 *.swp
 *.swo
 *~

@@ -41,8 +41,8 @@ pub async fn fetch_lyrics(
         .await
         .context("Failed to fetch lyrics from Spotify")?;
 
-    let lyrics_response: LyricsResponse = serde_json::from_slice(&response)
-        .context("Failed to parse lyrics response")?;
+    let lyrics_response: LyricsResponse =
+        serde_json::from_slice(&response).context("Failed to parse lyrics response")?;
 
     if lyrics_response.lyrics.sync_type != "LINE_SYNCED" {
         anyhow::bail!("This track doesn't have time-synchronized lyrics");
@@ -58,7 +58,17 @@ pub async fn fetch_lyrics(
             .context("Failed to parse start time")?;
 
         let end_time_ms: u64 = if let Some(end) = &line.end_time_ms {
-            end.parse().context("Failed to parse end time")?
+            let parsed: u64 = end.parse().context("Failed to parse end time")?;
+            if parsed > 0 {
+                parsed
+            } else if i + 1 < raw_lines.len() {
+                raw_lines[i + 1]
+                    .start_time_ms
+                    .parse()
+                    .context("Failed to parse next start time")?
+            } else {
+                start_time_ms + 3000
+            }
         } else if i + 1 < raw_lines.len() {
             raw_lines[i + 1]
                 .start_time_ms

@@ -1,12 +1,11 @@
+use crate::lyrics::LyricLine;
 use anyhow::Result;
 use crossterm::{
-    cursor,
-    execute,
+    cursor, execute,
     style::{Color, Print, ResetColor, SetForegroundColor, Stylize},
     terminal::{self, ClearType},
 };
-use std::io::{stdout, Write};
-use crate::lyrics::LyricLine;
+use std::io::{Write, stdout};
 
 pub struct Display {
     last_current_index: Option<usize>,
@@ -14,7 +13,6 @@ pub struct Display {
 
 impl Display {
     pub fn new() -> Result<Self> {
-        terminal::enable_raw_mode()?;
         execute!(stdout(), terminal::Clear(ClearType::All), cursor::Hide)?;
         Ok(Display {
             last_current_index: None,
@@ -22,7 +20,12 @@ impl Display {
     }
 
     fn clear_screen(&self) -> Result<()> {
-        execute!(stdout(), terminal::Clear(ClearType::All), cursor::MoveTo(0, 0))?;
+        execute!(
+            stdout(),
+            terminal::Clear(ClearType::All),
+            terminal::Clear(ClearType::Purge),
+            cursor::MoveTo(0, 0)
+        )?;
         Ok(())
     }
 
@@ -77,7 +80,7 @@ impl Display {
             .iter()
             .position(|line| progress_ms >= line.start_time_ms && progress_ms < line.end_time_ms);
 
-        if current_index == self.last_current_index {
+        if current_index == self.last_current_index && self.last_current_index.is_some() {
             return Ok(());
         }
 
@@ -91,32 +94,55 @@ impl Display {
             ResetColor
         )?;
 
-        let (start_index, end_index) = self.calculate_window(current_index, lyrics.len());
+        let (start_index, end_index) =
+            self.calculate_window(current_index, lyrics.len(), progress_ms, lyrics);
+
+        let all_lyrics_past = lyrics
+            .last()
+            .is_some_and(|last| progress_ms > last.end_time_ms);
 
         for (i, line) in lyrics[start_index..end_index].iter().enumerate() {
-            let is_current = Some(start_index + i) == current_index;
-            self.render_line(line, is_current)?;
+            let absolute_index = start_index + i;
+            let is_current = Some(absolute_index) == current_index;
+
+            let is_past = if all_lyrics_past {
+                true
+            } else {
+                current_index.is_some_and(|curr| absolute_index < curr)
+            };
+
+            self.render_line(line, is_current, is_past)?;
         }
 
         stdout().flush()?;
         Ok(())
     }
 
-    fn calculate_window(&self, current_index: Option<usize>, total_lines: usize) -> (usize, usize) {
+    fn calculate_window(
+        &self,
+        current_index: Option<usize>,
+        total_lines: usize,
+        progress_ms: u64,
+        lyrics: &[LyricLine],
+    ) -> (usize, usize) {
         if let Some(idx) = current_index {
             let start = idx.saturating_sub(2);
             let end = (idx + 5).min(total_lines);
             (start, end)
+        } else if let Some(last_line) = lyrics.last() {
+            if progress_ms > last_line.end_time_ms {
+                let start = total_lines.saturating_sub(7);
+                (start, total_lines)
+            } else {
+                (0, total_lines.min(7))
+            }
         } else {
             (0, total_lines.min(7))
         }
     }
 
-    fn render_line(&self, line: &LyricLine, is_current: bool) -> Result<()> {
-        let translated = line
-            .translated_text
-            .as_deref()
-            .unwrap_or("...");
+    fn render_line(&self, line: &LyricLine, is_current: bool, is_past: bool) -> Result<()> {
+        let translated = line.translated_text.as_deref().unwrap_or("...");
 
         if is_current {
             execute!(
@@ -129,10 +155,17 @@ impl Display {
                 Print("\n\n"),
                 ResetColor
             )?;
-        } else {
+        } else if is_past {
             execute!(
                 stdout(),
                 SetForegroundColor(Color::DarkGrey),
+                Print(format!("  {}\n  {}\n\n", line.original_text, translated)),
+                ResetColor
+            )?;
+        } else {
+            execute!(
+                stdout(),
+                SetForegroundColor(Color::White),
                 Print(format!("  {}\n  {}\n\n", line.original_text, translated)),
                 ResetColor
             )?;
@@ -144,6 +177,5 @@ impl Display {
 impl Drop for Display {
     fn drop(&mut self) {
         let _ = execute!(stdout(), cursor::Show, terminal::Clear(ClearType::All));
-        let _ = terminal::disable_raw_mode();
     }
 }

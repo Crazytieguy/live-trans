@@ -1,7 +1,7 @@
+use crate::lyrics::LyricLine;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::env;
-use crate::lyrics::LyricLine;
 
 pub struct Translator {
     api_key: String,
@@ -50,7 +50,7 @@ impl Translator {
             .await
             .context("Failed to translate lyrics")?;
 
-        let result = lyrics
+        let result: Vec<LyricLine> = lyrics
             .iter()
             .zip(translated_texts.iter())
             .map(|(line, translation)| LyricLine {

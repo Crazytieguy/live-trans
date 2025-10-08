@@ -1,11 +1,11 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use librespot_core::spotify_id::SpotifyId;
+use rspotify::scopes;
 use rspotify::{
+    AuthCodeSpotify, Credentials, OAuth, Token,
     model::{CurrentlyPlayingContext, PlayableItem},
     prelude::*,
-    AuthCodeSpotify, Credentials, OAuth, Token,
 };
-use rspotify::scopes;
 use std::env;
 
 pub struct CurrentlyPlaying {
@@ -31,31 +31,54 @@ impl SpotifyClient {
 
         let oauth = OAuth {
             redirect_uri: "http://127.0.0.1:8888/callback".to_string(),
-            scopes: scopes!("user-read-currently-playing", "user-read-playback-state"),
+            scopes: scopes!(
+                "user-read-currently-playing",
+                "user-read-playback-state",
+                "streaming"
+            ),
             ..Default::default()
         };
 
-        let spotify = AuthCodeSpotify::new(creds, oauth);
+        let config = rspotify::Config {
+            token_cached: true,
+            token_refreshing: true,
+            cache_path: std::path::PathBuf::from(".spotify_token_cache.json"),
+            ..Default::default()
+        };
 
-        let url = spotify.get_authorize_url(false)?;
-        println!("\n🎵 Spotify Authorization Required");
-        println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-        println!("Please visit: {}", url);
-        println!();
+        let spotify = AuthCodeSpotify::with_config(creds, oauth, config);
 
-        let code = Self::get_auth_code_from_user()?;
-        spotify.request_token(&code).await
-            .context("Failed to authenticate with Spotify. Please check your credentials")?;
+        let cached_token = spotify.read_token_cache(false).await.ok().flatten();
 
-        let token = spotify
-            .token
-            .lock()
+        let token = if let Some(token) = cached_token {
+            println!("✓ Using cached Spotify credentials\n");
+            token
+        } else {
+            let url = spotify.get_authorize_url(false)?;
+            println!("\n🎵 Spotify Authorization Required");
+            println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            println!("Please visit: {}", url);
+            println!();
+
+            let code = Self::get_auth_code_from_user()?;
+            spotify
+                .request_token(&code)
+                .await
+                .context("Failed to authenticate with Spotify. Please check your credentials")?;
+
+            spotify.write_token_cache().await?;
+
+            spotify
+                .token
+                .lock()
+                .await
+                .expect("Token lock poisoned")
+                .clone()
+                .ok_or_else(|| anyhow!("Token not available after authentication"))?
+        };
+
+        let session = Self::create_librespot_session(&token)
             .await
-            .expect("Token lock poisoned")
-            .clone()
-            .ok_or_else(|| anyhow!("Token not available after authentication"))?;
-
-        let session = Self::create_librespot_session(&token).await
             .context("Failed to create librespot session")?;
 
         println!("✓ Successfully authenticated!\n");
@@ -80,7 +103,9 @@ impl SpotifyClient {
             .split("code=")
             .nth(1)
             .and_then(|s| s.split('&').next())
-            .context("Failed to extract code from URL. Make sure you pasted the full redirect URL")?;
+            .context(
+                "Failed to extract code from URL. Make sure you pasted the full redirect URL",
+            )?;
 
         Ok(code.to_string())
     }
@@ -89,7 +114,8 @@ impl SpotifyClient {
         let access_token = token.access_token.clone();
 
         let session_config = librespot_core::config::SessionConfig::default();
-        let credentials = librespot_core::authentication::Credentials::with_access_token(access_token);
+        let credentials =
+            librespot_core::authentication::Credentials::with_access_token(access_token);
 
         let session = librespot_core::Session::new(session_config, None);
         session.connect(credentials, false).await?;
@@ -116,13 +142,10 @@ impl SpotifyClient {
             && context.is_playing
             && let Some(PlayableItem::Track(track)) = context.item
         {
-            let track_uri = track
-                .id
-                .context("Track has no ID")?
-                .uri();
+            let track_uri = track.id.context("Track has no ID")?.uri();
 
-            let track_id = SpotifyId::from_uri(&track_uri)
-                .context("Failed to parse Spotify track ID")?;
+            let track_id =
+                SpotifyId::from_uri(&track_uri).context("Failed to parse Spotify track ID")?;
 
             let progress_ms = context
                 .progress

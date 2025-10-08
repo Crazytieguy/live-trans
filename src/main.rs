@@ -1,7 +1,7 @@
-mod spotify;
-mod lyrics;
-mod translation;
 mod display;
+mod lyrics;
+mod spotify;
+mod translation;
 
 use anyhow::Result;
 use librespot_core::spotify_id::SpotifyId;
@@ -31,21 +31,18 @@ async fn main() -> Result<()> {
 
                     display.show_loading(&playing.track_name, &playing.artist_name)?;
 
-                    let translated_lyrics = if let Some(cached) = lyrics_cache.get(&playing.track_id) {
-                        cached.clone()
-                    } else {
+                    if let std::collections::hash_map::Entry::Vacant(e) =
+                        lyrics_cache.entry(playing.track_id)
+                    {
                         match lyrics::fetch_lyrics(&spotify.session, &playing.track_id).await {
                             Ok(lyric_lines) => {
                                 match translator.translate_lyrics(&lyric_lines).await {
                                     Ok(translated) => {
-                                        lyrics_cache.insert(playing.track_id, translated.clone());
-                                        translated
+                                        e.insert(translated);
                                     }
                                     Err(e) => {
-                                        display.show_error(&format!(
-                                            "Translation failed: {}",
-                                            e
-                                        ))?;
+                                        display
+                                            .show_error(&format!("Translation failed: {}", e))?;
                                         sleep(Duration::from_secs(2)).await;
                                         continue;
                                     }
@@ -64,15 +61,10 @@ async fn main() -> Result<()> {
                                 continue;
                             }
                         }
-                    };
+                    }
+                }
 
-                    display.update(
-                        &playing.track_name,
-                        &playing.artist_name,
-                        &translated_lyrics,
-                        playing.progress_ms,
-                    )?;
-                } else if let Some(lyrics) = lyrics_cache.get(&playing.track_id) {
+                if let Some(lyrics) = lyrics_cache.get(&playing.track_id) {
                     display.update(
                         &playing.track_name,
                         &playing.artist_name,
