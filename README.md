@@ -68,23 +68,26 @@ cargo run --release
    - Authorize the app
    - Copy the full redirect URL from your browser
    - Paste it back into the terminal
+   - Your credentials will be cached for future runs
 
 4. The app will now display synchronized lyrics with translations!
 
 ## How It Works
 
-1. **Detection**: Uses Spotify Web API to detect currently playing track
-2. **Lyrics**: Fetches time-synchronized lyrics via librespot's SpClient API
-3. **Translation**: Translates lyrics using DeepL API
-4. **Caching**: Stores translated lyrics to avoid re-fetching/re-translating
-5. **Display**: Real-time synchronized display with highlighted current line
+1. **Authentication**: OAuth tokens are cached locally for seamless re-authentication
+2. **Detection**: Uses Spotify Web API to detect currently playing track
+3. **Lyrics**: Fetches time-synchronized lyrics via librespot's SpClient API
+4. **Translation**: Translates lyrics using DeepL API
+5. **Caching**: Stores translated lyrics in-memory to avoid re-fetching/re-translating
+6. **Display**: Real-time synchronized display with highlighted current line
 
 ## Notes
 
 - Requires Spotify Premium
 - Only works with songs that have time-synchronized lyrics
 - Lyrics are fetched via librespot (unofficial but widely used)
-- Cached lyrics persist for the session - replay songs without re-fetching
+- OAuth tokens are cached - no need to re-authenticate each time
+- Translated lyrics cached in-memory per session - replay songs without re-fetching
 - Polls Spotify every 500ms for smooth synchronization
 
 ## Troubleshooting
@@ -101,7 +104,7 @@ cargo run --release
 **Spotify authentication issues:**
 - Make sure redirect URI is exactly `http://127.0.0.1:8888/callback` (use IP, not "localhost")
 - Check your Client ID and Secret are correct
-- Try removing `.spotify_cache` file and re-authenticating
+- Try removing `.spotify_token_cache.json` file and re-authenticating
 
 ## Technical Details
 
@@ -114,7 +117,8 @@ cargo run --release
 
 ### Architecture
 - **Official APIs** - Uses librespot's `SpClient::get_lyrics()` instead of manual HTTP
-- **Smart caching** - Lyrics and translations cached in-memory per session
+- **Smart caching** - OAuth tokens cached on disk, lyrics and translations in-memory
+- **Auto token refresh** - Automatically refreshes expired OAuth tokens
 - **Efficient polling** - 500ms update interval for smooth synchronization
 - **Clean separation** - Modular design: spotify, lyrics, translation, display
 
