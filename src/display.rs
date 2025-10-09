@@ -99,6 +99,7 @@ impl Display {
     pub fn update(
         &mut self,
         track_name: &str,
+        translated_title: &str,
         artist_name: &str,
         lyrics: &[LyricLine],
         progress_ms: u64,
@@ -117,7 +118,10 @@ impl Display {
         execute!(
             stdout(),
             SetForegroundColor(Color::DarkCyan),
-            Print(format!("♪ {} - {}\n\n", track_name, artist_name)),
+            Print(format!("♪ {} - {}\n", track_name, artist_name)),
+            ResetColor,
+            SetForegroundColor(Color::AnsiValue(244)),
+            Print(format!("  {}\n\n", translated_title)),
             ResetColor
         )?;
 

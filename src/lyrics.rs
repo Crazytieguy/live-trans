@@ -10,6 +10,12 @@ pub struct LyricLine {
     pub translated_text: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranslatedLyrics {
+    pub translated_title: String,
+    pub lines: Vec<LyricLine>,
+}
+
 #[derive(Debug, Deserialize)]
 struct LyricsResponse {
     lyrics: LyricsData,

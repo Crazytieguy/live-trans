@@ -23,7 +23,7 @@ fn get_cache_path(cache_dir: &std::path::Path) -> PathBuf {
     cache_dir.join("lyrics_translation_cache.json")
 }
 
-fn load_lyrics_cache(cache_dir: &std::path::Path) -> HashMap<String, Vec<lyrics::LyricLine>> {
+fn load_lyrics_cache(cache_dir: &std::path::Path) -> HashMap<String, lyrics::TranslatedLyrics> {
     let cache_path = get_cache_path(cache_dir);
     if cache_path.exists()
         && let Ok(contents) = fs::read_to_string(&cache_path)
@@ -34,7 +34,7 @@ fn load_lyrics_cache(cache_dir: &std::path::Path) -> HashMap<String, Vec<lyrics:
     HashMap::new()
 }
 
-fn save_lyrics_cache(cache_dir: &std::path::Path, cache: &HashMap<String, Vec<lyrics::LyricLine>>) {
+fn save_lyrics_cache(cache_dir: &std::path::Path, cache: &HashMap<String, lyrics::TranslatedLyrics>) {
     let cache_path = get_cache_path(cache_dir);
     if let Ok(json) = serde_json::to_string_pretty(cache) {
         let _ = fs::write(cache_path, json);
@@ -58,7 +58,7 @@ async fn main() -> Result<()> {
     let mut current_track_id: Option<SpotifyId> = None;
     let disk_cache = load_lyrics_cache(cache_dir);
 
-    let mut lyrics_cache: HashMap<SpotifyId, Vec<lyrics::LyricLine>> = disk_cache
+    let mut lyrics_cache: HashMap<SpotifyId, lyrics::TranslatedLyrics> = disk_cache
         .into_iter()
         .filter_map(|(k, v)| SpotifyId::from_uri(&k).ok().map(|id| (id, v)))
         .collect();
@@ -86,11 +86,11 @@ async fn main() -> Result<()> {
                                 display
                                     .show_translating(&playing.track_name, &playing.artist_name)?;
 
-                                match translator.translate_lyrics(&lyric_lines).await {
+                                match translator.translate_lyrics(&playing.track_name, &lyric_lines).await {
                                     Ok(translated) => {
                                         e.insert(translated.clone());
 
-                                        let disk_cache: HashMap<String, Vec<lyrics::LyricLine>> =
+                                        let disk_cache: HashMap<String, lyrics::TranslatedLyrics> =
                                             lyrics_cache
                                                 .iter()
                                                 .map(|(id, lyrics)| {
@@ -130,8 +130,9 @@ async fn main() -> Result<()> {
                 if let Some(lyrics) = lyrics_cache.get(&playing.track_id) {
                     display.update(
                         &playing.track_name,
+                        &lyrics.translated_title,
                         &playing.artist_name,
-                        lyrics,
+                        &lyrics.lines,
                         playing.progress_ms,
                     )?;
                 }
@@ -143,8 +144,9 @@ async fn main() -> Result<()> {
                     if let Some(lyrics) = lyrics_cache.get(&last.track_id) {
                         display.update(
                             &last.track_name,
+                            &lyrics.translated_title,
                             &last.artist_name,
-                            lyrics,
+                            &lyrics.lines,
                             last.progress_ms,
                         )?;
                     }

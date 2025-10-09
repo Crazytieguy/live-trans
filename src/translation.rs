@@ -1,4 +1,4 @@
-use crate::lyrics::LyricLine;
+use crate::lyrics::{LyricLine, TranslatedLyrics};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
@@ -38,24 +38,29 @@ impl Translator {
         }
     }
 
-    pub async fn translate_lyrics(&self, lyrics: &[LyricLine]) -> Result<Vec<LyricLine>> {
+    pub async fn translate_lyrics(&self, title: &str, lyrics: &[LyricLine]) -> Result<TranslatedLyrics> {
         if lyrics.is_empty() {
-            return Ok(Vec::new());
+            return Ok(TranslatedLyrics {
+                translated_title: title.to_string(),
+                lines: Vec::new(),
+            });
         }
 
-        let texts: Vec<String> = lyrics
-            .iter()
-            .map(|line| line.original_text.clone())
-            .collect();
+        let mut texts: Vec<String> = vec![title.to_string()];
+        texts.extend(lyrics.iter().map(|line| line.original_text.clone()));
 
         let translated_texts = self
             .translate_batch(&texts)
             .await
             .context("Failed to translate lyrics")?;
 
+        let translated_title = translated_texts.first()
+            .context("No translated title returned")?
+            .clone();
+
         let result: Vec<LyricLine> = lyrics
             .iter()
-            .zip(translated_texts.iter())
+            .zip(translated_texts.iter().skip(1))
             .map(|(line, translation)| LyricLine {
                 start_time_ms: line.start_time_ms,
                 end_time_ms: line.end_time_ms,
@@ -64,7 +69,10 @@ impl Translator {
             })
             .collect();
 
-        Ok(result)
+        Ok(TranslatedLyrics {
+            translated_title,
+            lines: result,
+        })
     }
 
     async fn translate_batch(&self, texts: &[String]) -> Result<Vec<String>> {
@@ -79,7 +87,7 @@ impl Translator {
         let lyrics_text = numbered_lines.join("\n");
 
         let prompt = format!(
-            "Translate these song lyrics to English. Maintain poetic flow and emotional tone. Return a JSON array with exactly {} translations (one for each line). For empty lines or music symbols, return an empty string. Format: [\"translation1\", \"translation2\", ...]\n\nLyrics:\n{}",
+            "Translate this song title and lyrics to English. Line 1 is the title. Maintain poetic flow and emotional tone. Return a JSON array with exactly {} translations (one for the title, then one for each lyric line). For empty lines or music symbols, return an empty string. Format: [\"title translation\", \"lyric1 translation\", \"lyric2 translation\", ...]\n\nTitle and Lyrics:\n{}",
             texts.len(),
             lyrics_text
         );
