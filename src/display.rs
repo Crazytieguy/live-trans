@@ -33,7 +33,7 @@ impl Display {
         self.clear_screen()?;
         execute!(
             stdout(),
-            SetForegroundColor(Color::Cyan),
+            SetForegroundColor(Color::DarkCyan),
             Print(format!("♪ {} - {}\n", track_name, artist_name)),
             ResetColor,
             Print("\n✓ Loading from cache...\n")
@@ -46,7 +46,7 @@ impl Display {
         self.clear_screen()?;
         execute!(
             stdout(),
-            SetForegroundColor(Color::Cyan),
+            SetForegroundColor(Color::DarkCyan),
             Print(format!("♪ {} - {}\n", track_name, artist_name)),
             ResetColor,
             Print("\n⏳ Fetching lyrics from Spotify...\n")
@@ -59,7 +59,7 @@ impl Display {
         self.clear_screen()?;
         execute!(
             stdout(),
-            SetForegroundColor(Color::Cyan),
+            SetForegroundColor(Color::DarkCyan),
             Print(format!("♪ {} - {}\n", track_name, artist_name)),
             ResetColor,
             Print("\n✓ Lyrics fetched\n"),
@@ -116,7 +116,7 @@ impl Display {
 
         execute!(
             stdout(),
-            SetForegroundColor(Color::Cyan),
+            SetForegroundColor(Color::DarkCyan),
             Print(format!("♪ {} - {}\n\n", track_name, artist_name)),
             ResetColor
         )?;
@@ -192,7 +192,7 @@ impl Display {
         } else {
             execute!(
                 stdout(),
-                SetForegroundColor(Color::White),
+                SetForegroundColor(Color::AnsiValue(244)),
                 Print(format!("  {}\n  {}\n\n", line.original_text, translated)),
                 ResetColor
             )?;
