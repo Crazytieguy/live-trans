@@ -119,9 +119,8 @@ impl Display {
             stdout(),
             SetForegroundColor(Color::DarkCyan),
             Print(format!("♪ {} - {}\n", track_name, artist_name)),
-            ResetColor,
-            SetForegroundColor(Color::AnsiValue(244)),
-            Print(format!("  {}\n\n", translated_title)),
+            Print(format!("  {}\n", translated_title)),
+            Print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"),
             ResetColor
         )?;
 

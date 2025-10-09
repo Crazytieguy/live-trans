@@ -1,8 +1,8 @@
 [package]
 name = "live-trans"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
-authors = ["Yoav Grimland <grimland@gmail.com>"]
+authors = ["Yoav Tzfati <yoav.tzfati@gmail.com>"]
 description = "Real-time translation of Spotify song lyrics"
 license = "MIT"
 repository = "https://github.com/Crazytieguy/live-trans"

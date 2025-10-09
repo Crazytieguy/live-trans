@@ -1,1 +1,2 @@
 - See @README.md for project details
+- Don't publish without asking me
