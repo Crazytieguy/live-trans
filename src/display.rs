@@ -29,14 +29,41 @@ impl Display {
         Ok(())
     }
 
-    pub fn show_loading(&mut self, track_name: &str, artist_name: &str) -> Result<()> {
+    pub fn show_loading_from_cache(&mut self, track_name: &str, artist_name: &str) -> Result<()> {
         self.clear_screen()?;
         execute!(
             stdout(),
             SetForegroundColor(Color::Cyan),
             Print(format!("♪ {} - {}\n", track_name, artist_name)),
             ResetColor,
-            Print("\n⏳ Loading lyrics and translating...\n")
+            Print("\n✓ Loading from cache...\n")
+        )?;
+        stdout().flush()?;
+        Ok(())
+    }
+
+    pub fn show_fetching_lyrics(&mut self, track_name: &str, artist_name: &str) -> Result<()> {
+        self.clear_screen()?;
+        execute!(
+            stdout(),
+            SetForegroundColor(Color::Cyan),
+            Print(format!("♪ {} - {}\n", track_name, artist_name)),
+            ResetColor,
+            Print("\n⏳ Fetching lyrics from Spotify...\n")
+        )?;
+        stdout().flush()?;
+        Ok(())
+    }
+
+    pub fn show_translating(&mut self, track_name: &str, artist_name: &str) -> Result<()> {
+        self.clear_screen()?;
+        execute!(
+            stdout(),
+            SetForegroundColor(Color::Cyan),
+            Print(format!("♪ {} - {}\n", track_name, artist_name)),
+            ResetColor,
+            Print("\n✓ Lyrics fetched\n"),
+            Print("🤖 Translating with Claude AI...\n")
         )?;
         stdout().flush()?;
         Ok(())

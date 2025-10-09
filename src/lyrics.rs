@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use librespot_core::spotify_id::SpotifyId;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LyricLine {
     pub start_time_ms: u64,
     pub end_time_ms: u64,

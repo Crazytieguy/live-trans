@@ -6,7 +6,7 @@ Real-time translation of Spotify song lyrics. Display synchronized translations 
 
 - Detects currently playing Spotify track
 - Fetches time-synchronized lyrics from Spotify
-- Translates lyrics to English using DeepL API
+- Translates lyrics to English using Claude AI
 - Displays original and translated lyrics in real-time in your terminal
 - Highlights current line based on playback position
 
@@ -15,7 +15,7 @@ Real-time translation of Spotify song lyrics. Display synchronized translations 
 - Spotify Premium account
 - Rust toolchain (install from [rustup.rs](https://rustup.rs))
 - Spotify Developer App credentials
-- DeepL API key (free tier available)
+- Anthropic API key for Claude
 
 ## Setup
 
@@ -26,10 +26,10 @@ Real-time translation of Spotify song lyrics. Display synchronized translations 
 3. Note your `Client ID` and `Client Secret`
 4. In app settings, add `http://127.0.0.1:8888/callback` as a Redirect URI
 
-### 2. Get DeepL API Key
+### 2. Get Anthropic API Key
 
-1. Sign up at [DeepL API](https://www.deepl.com/pro-api)
-2. Get your free API key from the account page
+1. Sign up at [Anthropic Console](https://console.anthropic.com/)
+2. Get your API key from the account settings
 
 ### 3. Configure Environment Variables
 
@@ -44,7 +44,7 @@ Edit `.env` and add your credentials:
 ```
 SPOTIFY_CLIENT_ID=your_spotify_client_id_here
 SPOTIFY_CLIENT_SECRET=your_spotify_client_secret_here
-DEEPL_API_KEY=your_deepl_api_key_here
+ANTHROPIC_API_KEY=your_anthropic_api_key_here
 ```
 
 ## Installation
@@ -77,7 +77,7 @@ cargo run --release
 1. **Authentication**: OAuth tokens are cached locally for seamless re-authentication
 2. **Detection**: Uses Spotify Web API to detect currently playing track
 3. **Lyrics**: Fetches time-synchronized lyrics via librespot's SpClient API
-4. **Translation**: Translates lyrics using DeepL API
+4. **Translation**: Translates lyrics using Claude AI for high-quality, context-aware translations
 5. **Caching**: Stores translated lyrics in-memory to avoid re-fetching/re-translating
 6. **Display**: Real-time synchronized display with highlighted current line
 
@@ -96,10 +96,10 @@ cargo run --release
 - Not all songs have synchronized lyrics on Spotify
 - Try a different song
 
-**DeepL API error:**
-- Check your API key is correct
-- Free tier has usage limits (500,000 characters/month)
-- For paid API, use `https://api.deepl.com/v2/translate` instead of `https://api-free.deepl.com/v2/translate` in `src/translation.rs`
+**Claude API error:**
+- Check your API key is correct in the `.env` file
+- Ensure you have credits available in your Anthropic account
+- Claude provides superior translation quality for song lyrics, understanding poetic and cultural nuances
 
 **Spotify authentication issues:**
 - Make sure redirect URI is exactly `http://127.0.0.1:8888/callback` (use IP, not "localhost")

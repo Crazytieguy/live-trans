@@ -6,8 +6,32 @@ mod translation;
 use anyhow::Result;
 use librespot_core::spotify_id::SpotifyId;
 use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
 use std::time::Duration;
 use tokio::time::sleep;
+
+fn get_cache_path() -> PathBuf {
+    PathBuf::from(".lyrics_translation_cache.json")
+}
+
+fn load_lyrics_cache() -> HashMap<String, Vec<lyrics::LyricLine>> {
+    let cache_path = get_cache_path();
+    if cache_path.exists()
+        && let Ok(contents) = fs::read_to_string(&cache_path)
+        && let Ok(cache) = serde_json::from_str(&contents)
+    {
+        return cache;
+    }
+    HashMap::new()
+}
+
+fn save_lyrics_cache(cache: &HashMap<String, Vec<lyrics::LyricLine>>) {
+    let cache_path = get_cache_path();
+    if let Ok(json) = serde_json::to_string_pretty(cache) {
+        let _ = fs::write(cache_path, json);
+    }
+}
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -21,7 +45,14 @@ async fn main() -> Result<()> {
     let mut display = display::Display::new()?;
 
     let mut current_track_id: Option<SpotifyId> = None;
-    let mut lyrics_cache: HashMap<SpotifyId, Vec<lyrics::LyricLine>> = HashMap::new();
+    let disk_cache = load_lyrics_cache();
+
+    let mut lyrics_cache: HashMap<SpotifyId, Vec<lyrics::LyricLine>> = disk_cache
+        .into_iter()
+        .filter_map(|(k, v)| SpotifyId::from_uri(&k).ok().map(|id| (id, v)))
+        .collect();
+
+    let mut last_playing: Option<spotify::CurrentlyPlaying> = None;
 
     loop {
         match spotify.get_currently_playing().await {
@@ -29,16 +60,36 @@ async fn main() -> Result<()> {
                 if Some(playing.track_id) != current_track_id {
                     current_track_id = Some(playing.track_id);
 
-                    display.show_loading(&playing.track_name, &playing.artist_name)?;
+                    if lyrics_cache.contains_key(&playing.track_id) {
+                        display
+                            .show_loading_from_cache(&playing.track_name, &playing.artist_name)?;
+                    } else {
+                        display.show_fetching_lyrics(&playing.track_name, &playing.artist_name)?;
+                    }
 
                     if let std::collections::hash_map::Entry::Vacant(e) =
                         lyrics_cache.entry(playing.track_id)
                     {
                         match lyrics::fetch_lyrics(&spotify.session, &playing.track_id).await {
                             Ok(lyric_lines) => {
+                                display
+                                    .show_translating(&playing.track_name, &playing.artist_name)?;
+
                                 match translator.translate_lyrics(&lyric_lines).await {
                                     Ok(translated) => {
-                                        e.insert(translated);
+                                        e.insert(translated.clone());
+
+                                        let disk_cache: HashMap<String, Vec<lyrics::LyricLine>> =
+                                            lyrics_cache
+                                                .iter()
+                                                .map(|(id, lyrics)| {
+                                                    (
+                                                        id.to_uri().unwrap_or_default(),
+                                                        lyrics.clone(),
+                                                    )
+                                                })
+                                                .collect();
+                                        save_lyrics_cache(&disk_cache);
                                     }
                                     Err(e) => {
                                         display
@@ -72,10 +123,23 @@ async fn main() -> Result<()> {
                         playing.progress_ms,
                     )?;
                 }
+
+                last_playing = Some(playing);
             }
             Ok(None) => {
-                display.show_idle()?;
-                current_track_id = None;
+                if let Some(ref last) = last_playing {
+                    if let Some(lyrics) = lyrics_cache.get(&last.track_id) {
+                        display.update(
+                            &last.track_name,
+                            &last.artist_name,
+                            lyrics,
+                            last.progress_ms,
+                        )?;
+                    }
+                } else {
+                    display.show_idle()?;
+                    current_track_id = None;
+                }
             }
             Err(e) => {
                 display.show_error(&format!("Spotify error: {}", e))?;

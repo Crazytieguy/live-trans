@@ -140,7 +140,6 @@ impl SpotifyClient {
             self.client.current_playing(None, None::<Vec<_>>).await?;
 
         if let Some(context) = currently_playing
-            && context.is_playing
             && let Some(PlayableItem::Track(track)) = context.item
         {
             let track_uri = track.id.context("Track has no ID")?.uri();
