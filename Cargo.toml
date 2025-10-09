@@ -2,15 +2,18 @@
 name = "live-trans"
 version = "0.1.0"
 edition = "2024"
-authors = ["Claude Code"]
+authors = ["Yoav Grimland <grimland@gmail.com>"]
 description = "Real-time translation of Spotify song lyrics"
 license = "MIT"
-repository = "https://github.com/yourusername/live-trans"
+repository = "https://github.com/Crazytieguy/live-trans"
+homepage = "https://github.com/Crazytieguy/live-trans"
+readme = "README.md"
 keywords = ["spotify", "lyrics", "translation", "music"]
 categories = ["multimedia", "command-line-utilities"]
+exclude = [".env", ".env.example", ".github/", "debug.log", ".lyrics_translation_cache.json", ".spotify_token_cache.json"]
 
 [dependencies]
-rspotify = { version = "0.15", features = ["cli", "env-file"] }
+rspotify = { version = "0.15", features = ["cli"] }
 librespot-core = "0.7"
 librespot-protocol = "0.7"
 tokio = { version = "1", features = ["full"] }
@@ -19,6 +22,12 @@ serde_json = "1.0"
 reqwest = { version = "0.12", features = ["json"] }
 anyhow = "1.0"
 crossterm = "0.29"
-dotenvy = "0.15"
 chrono = "0.4"
 futures = "0.3"
+directories = "5.0"
+clap = { version = "4", features = ["derive"] }
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"

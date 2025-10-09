@@ -1,7 +1,6 @@
 use crate::lyrics::LyricLine;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::env;
 
 pub struct Translator {
     api_key: String,
@@ -32,14 +31,11 @@ struct ClaudeContent {
 }
 
 impl Translator {
-    pub fn new() -> Result<Self> {
-        let api_key = env::var("ANTHROPIC_API_KEY")
-            .context("ANTHROPIC_API_KEY not found. Please set it in .env file")?;
-
-        Ok(Translator {
+    pub fn new(api_key: String) -> Self {
+        Translator {
             api_key,
             client: reqwest::Client::new(),
-        })
+        }
     }
 
     pub async fn translate_lyrics(&self, lyrics: &[LyricLine]) -> Result<Vec<LyricLine>> {
@@ -111,15 +107,24 @@ impl Translator {
         if !response.status().is_success() {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
-            anyhow::bail!(
-                "Claude API returned error {}: {}",
-                status,
-                if body.is_empty() {
-                    "No error message provided"
+
+            let error_msg = if status.as_u16() == 400 && body.contains("content_policy") {
+                "Content policy violation - this song's lyrics may contain restricted content".to_string()
+            } else if !body.is_empty() {
+                if let Ok(json) = serde_json::from_str::<serde_json::Value>(&body) {
+                    json.get("error")
+                        .and_then(|e| e.get("message"))
+                        .and_then(|m| m.as_str())
+                        .unwrap_or(&body)
+                        .to_string()
                 } else {
-                    &body
+                    body
                 }
-            );
+            } else {
+                "No error message provided".to_string()
+            };
+
+            anyhow::bail!("Claude API error ({}): {}", status, error_msg);
         }
 
         let claude_response: ClaudeResponse = response

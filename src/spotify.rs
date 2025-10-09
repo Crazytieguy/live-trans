@@ -6,7 +6,6 @@ use rspotify::{
     model::{CurrentlyPlayingContext, PlayableItem},
     prelude::*,
 };
-use std::env;
 
 pub struct CurrentlyPlaying {
     pub track_id: SpotifyId,
@@ -21,13 +20,11 @@ pub struct SpotifyClient {
 }
 
 impl SpotifyClient {
-    pub async fn new() -> Result<Self> {
-        let client_id = env::var("SPOTIFY_CLIENT_ID")
-            .context("SPOTIFY_CLIENT_ID not found. Please set it in .env file")?;
-        let client_secret = env::var("SPOTIFY_CLIENT_SECRET")
-            .context("SPOTIFY_CLIENT_SECRET not found. Please set it in .env file")?;
+    pub async fn new(cache_dir: &std::path::Path) -> Result<Self> {
+        let client_id = "550321b021d1484ba7cf0e0034d82081";
+        let client_secret = "a1873fa5b66b45939516725e1f2318e5";
 
-        let creds = Credentials::new(&client_id, &client_secret);
+        let creds = Credentials::new(client_id, client_secret);
 
         let oauth = OAuth {
             redirect_uri: "http://127.0.0.1:8888/callback".to_string(),
@@ -42,7 +39,7 @@ impl SpotifyClient {
         let config = rspotify::Config {
             token_cached: true,
             token_refreshing: true,
-            cache_path: std::path::PathBuf::from(".spotify_token_cache.json"),
+            cache_path: cache_dir.join("spotify_token_cache.json"),
             ..Default::default()
         };
 

@@ -1,9 +1,11 @@
+mod config;
 mod display;
 mod lyrics;
 mod spotify;
 mod translation;
 
 use anyhow::Result;
+use clap::Parser;
 use librespot_core::spotify_id::SpotifyId;
 use std::collections::HashMap;
 use std::fs;
@@ -11,12 +13,18 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tokio::time::sleep;
 
-fn get_cache_path() -> PathBuf {
-    PathBuf::from(".lyrics_translation_cache.json")
+#[derive(Parser)]
+#[command(name = "live-trans")]
+#[command(version)]
+#[command(about = "Real-time translation of Spotify song lyrics", long_about = None)]
+struct Cli {}
+
+fn get_cache_path(cache_dir: &std::path::Path) -> PathBuf {
+    cache_dir.join("lyrics_translation_cache.json")
 }
 
-fn load_lyrics_cache() -> HashMap<String, Vec<lyrics::LyricLine>> {
-    let cache_path = get_cache_path();
+fn load_lyrics_cache(cache_dir: &std::path::Path) -> HashMap<String, Vec<lyrics::LyricLine>> {
+    let cache_path = get_cache_path(cache_dir);
     if cache_path.exists()
         && let Ok(contents) = fs::read_to_string(&cache_path)
         && let Ok(cache) = serde_json::from_str(&contents)
@@ -26,8 +34,8 @@ fn load_lyrics_cache() -> HashMap<String, Vec<lyrics::LyricLine>> {
     HashMap::new()
 }
 
-fn save_lyrics_cache(cache: &HashMap<String, Vec<lyrics::LyricLine>>) {
-    let cache_path = get_cache_path();
+fn save_lyrics_cache(cache_dir: &std::path::Path, cache: &HashMap<String, Vec<lyrics::LyricLine>>) {
+    let cache_path = get_cache_path(cache_dir);
     if let Ok(json) = serde_json::to_string_pretty(cache) {
         let _ = fs::write(cache_path, json);
     }
@@ -35,17 +43,20 @@ fn save_lyrics_cache(cache: &HashMap<String, Vec<lyrics::LyricLine>>) {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    dotenvy::dotenv().ok();
+    let _cli = Cli::parse();
 
     println!("🎵 Live Trans - Real-time Spotify Lyrics Translation");
     println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
 
-    let spotify = spotify::SpotifyClient::new().await?;
-    let translator = translation::Translator::new()?;
+    let app_config = config::AppConfig::load()?;
+    let cache_dir = app_config.cache_dir();
+
+    let spotify = spotify::SpotifyClient::new(cache_dir).await?;
+    let translator = translation::Translator::new(app_config.anthropic_api_key().to_string());
     let mut display = display::Display::new()?;
 
     let mut current_track_id: Option<SpotifyId> = None;
-    let disk_cache = load_lyrics_cache();
+    let disk_cache = load_lyrics_cache(cache_dir);
 
     let mut lyrics_cache: HashMap<SpotifyId, Vec<lyrics::LyricLine>> = disk_cache
         .into_iter()
@@ -89,25 +100,26 @@ async fn main() -> Result<()> {
                                                     )
                                                 })
                                                 .collect();
-                                        save_lyrics_cache(&disk_cache);
+                                        save_lyrics_cache(cache_dir, &disk_cache);
                                     }
                                     Err(e) => {
                                         display
-                                            .show_error(&format!("Translation failed: {}", e))?;
+                                            .show_error(&format!("Translation failed: {:#}", e))?;
                                         sleep(Duration::from_secs(2)).await;
                                         continue;
                                     }
                                 }
                             }
                             Err(e) => {
-                                display.show_error(&format!(
-                                    "No synchronized lyrics available for this track\n{}",
-                                    if e.to_string().contains("time-synchronized") {
-                                        "Try playing a different song with synced lyrics"
-                                    } else {
-                                        "Check your connection and try again"
-                                    }
-                                ))?;
+                                let error_str = e.to_string();
+                                let message = if error_str.contains("time-synchronized") {
+                                    "No synchronized lyrics available for this track\nTry playing a different song"
+                                } else if error_str.contains("Failed to fetch") {
+                                    "Could not fetch lyrics from Spotify\nThis may be a temporary issue - try again later"
+                                } else {
+                                    "Lyrics unavailable for this track"
+                                };
+                                display.show_error(message)?;
                                 sleep(Duration::from_secs(2)).await;
                                 continue;
                             }
