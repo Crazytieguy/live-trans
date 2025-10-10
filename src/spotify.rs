@@ -6,6 +6,8 @@ use rspotify::{
     model::{CurrentlyPlayingContext, PlayableItem},
     prelude::*,
 };
+use std::sync::{Arc, Mutex};
+use tiny_http::{Response, Server};
 
 pub struct CurrentlyPlaying {
     pub track_id: SpotifyId,
@@ -55,10 +57,9 @@ impl SpotifyClient {
             let url = spotify.get_authorize_url(false)?;
             println!("\n🎵 Spotify Authorization Required");
             println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-            println!("Please visit: {}", url);
-            println!();
+            println!("Opening browser for authorization...");
 
-            let code = Self::get_auth_code_from_user()?;
+            let code = Self::get_auth_code_with_callback(&url)?;
             spotify
                 .request_token(&code)
                 .await
@@ -87,25 +88,68 @@ impl SpotifyClient {
         })
     }
 
-    fn get_auth_code_from_user() -> Result<String> {
-        println!("After authorizing, paste the full redirect URL here:");
-        print!("> ");
-        use std::io::Write;
-        std::io::stdout().flush()?;
+    fn get_auth_code_with_callback(auth_url: &str) -> Result<String> {
+        webbrowser::open(auth_url)
+            .context("Failed to open browser. Please visit the URL manually")?;
 
-        let mut input = String::new();
-        std::io::stdin().read_line(&mut input)?;
+        let server = Server::http("127.0.0.1:8888")
+            .map_err(|e| anyhow!("Failed to start local server on port 8888: {}", e))?;
 
-        let url = input.trim();
-        let code = url
-            .split("code=")
-            .nth(1)
-            .and_then(|s| s.split('&').next())
-            .context(
-                "Failed to extract code from URL. Make sure you pasted the full redirect URL",
-            )?;
+        let code = Arc::new(Mutex::new(None::<String>));
+        let code_clone = Arc::clone(&code);
 
-        Ok(code.to_string())
+        println!("Waiting for authorization...");
+
+        for request in server.incoming_requests() {
+            let url = request.url().to_string();
+
+            if url.starts_with("/callback") {
+                let mut found_code = false;
+
+                if let Some(query) = url.split('?').nth(1) {
+                    for param in query.split('&') {
+                        if let Some(value) = param.strip_prefix("code=") {
+                            *code_clone.lock().unwrap() = Some(value.to_string());
+                            found_code = true;
+                            break;
+                        }
+                    }
+                }
+
+                let response_html = if found_code {
+                    r#"
+                        <!DOCTYPE html>
+                        <html>
+                        <head><title>Authorization Successful</title></head>
+                        <body style="font-family: sans-serif; text-align: center; padding: 50px;">
+                            <h1>✓ Authorization Successful!</h1>
+                            <p>You can close this window and return to the terminal.</p>
+                        </body>
+                        </html>
+                    "#
+                } else {
+                    r#"
+                        <!DOCTYPE html>
+                        <html>
+                        <head><title>Authorization Failed</title></head>
+                        <body style="font-family: sans-serif; text-align: center; padding: 50px;">
+                            <h1>✗ Authorization Failed</h1>
+                            <p>No authorization code received. Please try again.</p>
+                        </body>
+                        </html>
+                    "#
+                };
+
+                let _ = request.respond(Response::from_string(response_html)
+                    .with_header(tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"text/html; charset=utf-8"[..]).unwrap()));
+                break;
+            }
+        }
+
+        code.lock()
+            .unwrap()
+            .clone()
+            .context("Authorization failed: no code received")
     }
 
     async fn create_librespot_session(token: &Token) -> Result<librespot_core::Session> {

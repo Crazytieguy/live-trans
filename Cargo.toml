@@ -26,6 +26,8 @@ chrono = "0.4"
 futures = "0.3"
 directories = "5.0"
 clap = { version = "4", features = ["derive"] }
+tiny_http = "0.12.0"
+webbrowser = "1.0.5"
 
 # The profile that 'dist' will build with
 [profile.dist]

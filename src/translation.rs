@@ -2,6 +2,27 @@ use crate::lyrics::{LyricLine, TranslatedLyrics};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
+#[derive(Debug)]
+pub enum TranslationError {
+    InvalidApiKey,
+    InsufficientCredits,
+    ContentPolicy,
+    Other(String),
+}
+
+impl std::fmt::Display for TranslationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TranslationError::InvalidApiKey => write!(f, "Invalid API key"),
+            TranslationError::InsufficientCredits => write!(f, "Insufficient credits"),
+            TranslationError::ContentPolicy => write!(f, "Content policy violation"),
+            TranslationError::Other(msg) => write!(f, "{}", msg),
+        }
+    }
+}
+
+impl std::error::Error for TranslationError {}
+
 pub struct Translator {
     api_key: String,
     client: reqwest::Client,
@@ -116,23 +137,28 @@ impl Translator {
             let status = response.status();
             let body = response.text().await.unwrap_or_default();
 
-            let error_msg = if status.as_u16() == 400 && body.contains("content_policy") {
-                "Content policy violation - this song's lyrics may contain restricted content".to_string()
+            let translation_error = if status.as_u16() == 401 {
+                TranslationError::InvalidApiKey
+            } else if status.as_u16() == 429 || body.contains("insufficient") || body.contains("credit") {
+                TranslationError::InsufficientCredits
+            } else if status.as_u16() == 400 && body.contains("content_policy") {
+                TranslationError::ContentPolicy
             } else if !body.is_empty() {
                 if let Ok(json) = serde_json::from_str::<serde_json::Value>(&body) {
-                    json.get("error")
+                    let msg = json.get("error")
                         .and_then(|e| e.get("message"))
                         .and_then(|m| m.as_str())
                         .unwrap_or(&body)
-                        .to_string()
+                        .to_string();
+                    TranslationError::Other(msg)
                 } else {
-                    body
+                    TranslationError::Other(body)
                 }
             } else {
-                "No error message provided".to_string()
+                TranslationError::Other("No error message provided".to_string())
             };
 
-            anyhow::bail!("Claude API error ({}): {}", status, error_msg);
+            return Err(anyhow::Error::new(translation_error));
         }
 
         let claude_response: ClaudeResponse = response
