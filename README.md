@@ -29,11 +29,6 @@ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Crazytieguy/live-trans/
 irm https://github.com/Crazytieguy/live-trans/releases/latest/download/live-trans-installer.ps1 | iex
 ```
 
-**Homebrew (macOS):**
-```bash
-brew install Crazytieguy/tap/live-trans
-```
-
 **Cargo (from source):**
 ```bash
 cargo install live-trans
