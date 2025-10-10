@@ -16,7 +16,7 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
-    pub fn load() -> Result<Self> {
+    pub fn load(cli_api_key: Option<String>) -> Result<Self> {
         let project_dirs = ProjectDirs::from("com", "live-trans", "live-trans")
             .context("Failed to determine config directory")?;
 
@@ -28,7 +28,10 @@ impl AppConfig {
 
         let config_file = config_dir.join("config.json");
 
-        let anthropic_api_key = if config_file.exists() {
+        let anthropic_api_key = if let Some(key) = cli_api_key {
+            Self::save_api_key(&config_file, &key)?;
+            key
+        } else if config_file.exists() {
             let contents = fs::read_to_string(&config_file)?;
             let config: Config = serde_json::from_str(&contents)?;
             config.anthropic_api_key
@@ -40,6 +43,25 @@ impl AppConfig {
             cache_dir,
             anthropic_api_key,
         })
+    }
+
+    fn save_api_key(config_file: &PathBuf, api_key: &str) -> Result<()> {
+        let config = Config {
+            anthropic_api_key: api_key.to_string(),
+        };
+        let json = serde_json::to_string_pretty(&config)?;
+        fs::write(config_file, json)?;
+        Ok(())
+    }
+
+    pub fn reprompt_api_key(&mut self) -> Result<()> {
+        let project_dirs = ProjectDirs::from("com", "live-trans", "live-trans")
+            .context("Failed to determine config directory")?;
+        let config_file = project_dirs.config_dir().join("config.json");
+
+        println!("\n⚠️  Current API key appears to be invalid");
+        self.anthropic_api_key = Self::prompt_for_api_key(&config_file)?;
+        Ok(())
     }
 
     fn prompt_for_api_key(config_file: &PathBuf) -> Result<String> {
@@ -58,12 +80,7 @@ impl AppConfig {
             anyhow::bail!("API key cannot be empty");
         }
 
-        let config = Config {
-            anthropic_api_key: api_key.clone(),
-        };
-        let json = serde_json::to_string_pretty(&config)?;
-        fs::write(config_file, json)?;
-
+        Self::save_api_key(config_file, &api_key)?;
         println!("✓ API key saved to config file\n");
 
         Ok(api_key)

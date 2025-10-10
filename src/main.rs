@@ -17,7 +17,10 @@ use tokio::time::sleep;
 #[command(name = "live-trans")]
 #[command(version)]
 #[command(about = "Real-time translation of Spotify song lyrics", long_about = None)]
-struct Cli {}
+struct Cli {
+    #[arg(long, help = "Anthropic API key (if not set, will prompt or use cached)")]
+    api_key: Option<String>,
+}
 
 fn get_cache_path(cache_dir: &std::path::Path) -> PathBuf {
     cache_dir.join("lyrics_translation_cache.json")
@@ -43,20 +46,20 @@ fn save_lyrics_cache(cache_dir: &std::path::Path, cache: &HashMap<String, lyrics
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let _cli = Cli::parse();
+    let cli = Cli::parse();
 
     println!("🎵 Live Trans - Real-time Spotify Lyrics Translation");
     println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
 
-    let app_config = config::AppConfig::load()?;
-    let cache_dir = app_config.cache_dir();
+    let mut app_config = config::AppConfig::load(cli.api_key)?;
+    let cache_dir = app_config.cache_dir().to_path_buf();
 
-    let spotify = spotify::SpotifyClient::new(cache_dir).await?;
-    let translator = translation::Translator::new(app_config.anthropic_api_key().to_string());
+    let spotify = spotify::SpotifyClient::new(&cache_dir).await?;
+    let mut translator = translation::Translator::new(app_config.anthropic_api_key().to_string());
     let mut display = display::Display::new()?;
 
     let mut current_track_id: Option<SpotifyId> = None;
-    let disk_cache = load_lyrics_cache(cache_dir);
+    let disk_cache = load_lyrics_cache(&cache_dir);
 
     let mut lyrics_cache: HashMap<SpotifyId, lyrics::TranslatedLyrics> = disk_cache
         .into_iter()
@@ -100,13 +103,46 @@ async fn main() -> Result<()> {
                                                     )
                                                 })
                                                 .collect();
-                                        save_lyrics_cache(cache_dir, &disk_cache);
+                                        save_lyrics_cache(&cache_dir, &disk_cache);
                                     }
                                     Err(e) => {
-                                        display
-                                            .show_error(&format!("Translation failed: {:#}", e))?;
-                                        sleep(Duration::from_secs(2)).await;
-                                        continue;
+                                        if let Some(translation_err) = e.downcast_ref::<translation::TranslationError>() {
+                                            match translation_err {
+                                                translation::TranslationError::InvalidApiKey => {
+                                                    display.show_error("Invalid API key")?;
+                                                    sleep(Duration::from_secs(1)).await;
+
+                                                    app_config.reprompt_api_key()?;
+                                                    translator = translation::Translator::new(app_config.anthropic_api_key().to_string());
+
+                                                    display.show_translating(&playing.track_name, &playing.artist_name)?;
+                                                    continue;
+                                                }
+                                                translation::TranslationError::InsufficientCredits => {
+                                                    display.show_error(
+                                                        "Insufficient Anthropic API credits\nAdd credits at: https://console.anthropic.com/settings/billing"
+                                                    )?;
+                                                    sleep(Duration::from_secs(3)).await;
+                                                    continue;
+                                                }
+                                                translation::TranslationError::ContentPolicy => {
+                                                    display.show_error(
+                                                        "Content policy violation\nThis song's lyrics may contain restricted content"
+                                                    )?;
+                                                    sleep(Duration::from_secs(2)).await;
+                                                    continue;
+                                                }
+                                                translation::TranslationError::Other(msg) => {
+                                                    display.show_error(&format!("Translation failed: {}", msg))?;
+                                                    sleep(Duration::from_secs(2)).await;
+                                                    continue;
+                                                }
+                                            }
+                                        } else {
+                                            display.show_error(&format!("Translation failed: {:#}", e))?;
+                                            sleep(Duration::from_secs(2)).await;
+                                            continue;
+                                        }
                                     }
                                 }
                             }
