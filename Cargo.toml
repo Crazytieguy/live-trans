@@ -1,6 +1,6 @@
 [package]
 name = "live-trans"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 authors = ["Yoav Tzfati <yoav.tzfati@gmail.com>"]
 description = "Real-time translation of Spotify song lyrics"
