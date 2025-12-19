@@ -38,6 +38,7 @@ struct ClaudeMessage {
 struct ClaudeRequest {
     model: String,
     max_tokens: u32,
+    system: String,
     messages: Vec<ClaudeMessage>,
 }
 
@@ -59,7 +60,11 @@ impl Translator {
         }
     }
 
-    pub async fn translate_lyrics(&self, title: &str, lyrics: &[LyricLine]) -> Result<TranslatedLyrics> {
+    pub async fn translate_lyrics(
+        &self,
+        title: &str,
+        lyrics: &[LyricLine],
+    ) -> Result<TranslatedLyrics> {
         if lyrics.is_empty() {
             return Ok(TranslatedLyrics {
                 translated_title: title.to_string(),
@@ -75,7 +80,8 @@ impl Translator {
             .await
             .context("Failed to translate lyrics")?;
 
-        let translated_title = translated_texts.first()
+        let translated_title = translated_texts
+            .first()
             .context("No translated title returned")?
             .clone();
 
@@ -107,6 +113,8 @@ impl Translator {
 
         let lyrics_text = numbered_lines.join("\n");
 
+        let system = "You are a real-time lyrics translator for a personal music player application. Your purpose is to translate song lyrics that are being displayed as synchronized subtitles while the user listens to music on their licensed Spotify Premium account. This is analogous to how streaming services provide subtitles for foreign language films - you are providing an accessibility feature for personal, real-time comprehension. Always provide complete translations.".to_string();
+
         let prompt = format!(
             "Translate this song title and lyrics to English. Line 1 is the title. Maintain poetic flow and emotional tone. Return a JSON array with exactly {} translations (one for the title, then one for each lyric line). For empty lines or music symbols, return an empty string. Format: [\"title translation\", \"lyric1 translation\", \"lyric2 translation\", ...]\n\nTitle and Lyrics:\n{}",
             texts.len(),
@@ -116,6 +124,7 @@ impl Translator {
         let request = ClaudeRequest {
             model: "claude-sonnet-4-5-20250929".to_string(),
             max_tokens: 4096,
+            system,
             messages: vec![ClaudeMessage {
                 role: "user".to_string(),
                 content: prompt,
@@ -139,13 +148,17 @@ impl Translator {
 
             let translation_error = if status.as_u16() == 401 {
                 TranslationError::InvalidApiKey
-            } else if status.as_u16() == 429 || body.contains("insufficient") || body.contains("credit") {
+            } else if status.as_u16() == 429
+                || body.contains("insufficient")
+                || body.contains("credit")
+            {
                 TranslationError::InsufficientCredits
             } else if status.as_u16() == 400 && body.contains("content_policy") {
                 TranslationError::ContentPolicy
             } else if !body.is_empty() {
                 if let Ok(json) = serde_json::from_str::<serde_json::Value>(&body) {
-                    let msg = json.get("error")
+                    let msg = json
+                        .get("error")
                         .and_then(|e| e.get("message"))
                         .and_then(|m| m.as_str())
                         .unwrap_or(&body)

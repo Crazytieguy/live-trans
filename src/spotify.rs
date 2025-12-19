@@ -140,8 +140,15 @@ impl SpotifyClient {
                     "#
                 };
 
-                let _ = request.respond(Response::from_string(response_html)
-                    .with_header(tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"text/html; charset=utf-8"[..]).unwrap()));
+                let _ = request.respond(
+                    Response::from_string(response_html).with_header(
+                        tiny_http::Header::from_bytes(
+                            &b"Content-Type"[..],
+                            &b"text/html; charset=utf-8"[..],
+                        )
+                        .unwrap(),
+                    ),
+                );
                 break;
             }
         }

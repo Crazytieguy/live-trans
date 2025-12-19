@@ -18,7 +18,10 @@ use tokio::time::sleep;
 #[command(version)]
 #[command(about = "Real-time translation of Spotify song lyrics", long_about = None)]
 struct Cli {
-    #[arg(long, help = "Anthropic API key (if not set, will prompt or use cached)")]
+    #[arg(
+        long,
+        help = "Anthropic API key (if not set, will prompt or use cached)"
+    )]
     api_key: Option<String>,
 }
 
@@ -37,7 +40,10 @@ fn load_lyrics_cache(cache_dir: &std::path::Path) -> HashMap<String, lyrics::Tra
     HashMap::new()
 }
 
-fn save_lyrics_cache(cache_dir: &std::path::Path, cache: &HashMap<String, lyrics::TranslatedLyrics>) {
+fn save_lyrics_cache(
+    cache_dir: &std::path::Path,
+    cache: &HashMap<String, lyrics::TranslatedLyrics>,
+) {
     let cache_path = get_cache_path(cache_dir);
     if let Ok(json) = serde_json::to_string_pretty(cache) {
         let _ = fs::write(cache_path, json);
@@ -89,7 +95,10 @@ async fn main() -> Result<()> {
                                 display
                                     .show_translating(&playing.track_name, &playing.artist_name)?;
 
-                                match translator.translate_lyrics(&playing.track_name, &lyric_lines).await {
+                                match translator
+                                    .translate_lyrics(&playing.track_name, &lyric_lines)
+                                    .await
+                                {
                                     Ok(translated) => {
                                         e.insert(translated.clone());
 
@@ -106,7 +115,9 @@ async fn main() -> Result<()> {
                                         save_lyrics_cache(&cache_dir, &disk_cache);
                                     }
                                     Err(e) => {
-                                        if let Some(translation_err) = e.downcast_ref::<translation::TranslationError>() {
+                                        if let Some(translation_err) =
+                                            e.downcast_ref::<translation::TranslationError>()
+                                        {
                                             match translation_err {
                                                 translation::TranslationError::InvalidApiKey => {
                                                     display.show_error("Invalid API key")?;
@@ -139,7 +150,10 @@ async fn main() -> Result<()> {
                                                 }
                                             }
                                         } else {
-                                            display.show_error(&format!("Translation failed: {:#}", e))?;
+                                            display.show_error(&format!(
+                                                "Translation failed: {:#}",
+                                                e
+                                            ))?;
                                             sleep(Duration::from_secs(2)).await;
                                             continue;
                                         }
