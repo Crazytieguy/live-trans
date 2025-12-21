@@ -7,6 +7,13 @@ use crossterm::{
 };
 use std::io::{Write, stdout};
 
+// 256-color palette for broad terminal compatibility
+const COLOR_CYAN: Color = Color::AnsiValue(37);    // Cyan
+const COLOR_YELLOW: Color = Color::AnsiValue(220); // Gold/Yellow
+const COLOR_RED: Color = Color::AnsiValue(196);    // Bright red
+const COLOR_DIM: Color = Color::AnsiValue(243);    // Dark gray
+const COLOR_MUTED: Color = Color::AnsiValue(250);  // Light gray
+
 pub struct Display {
     last_current_index: Option<usize>,
 }
@@ -33,7 +40,7 @@ impl Display {
         self.clear_screen()?;
         execute!(
             stdout(),
-            SetForegroundColor(Color::DarkCyan),
+            SetForegroundColor(COLOR_CYAN),
             Print(format!("♪ {} - {}\n", track_name, artist_name)),
             ResetColor,
             Print("\n✓ Loading from cache...\n")
@@ -46,7 +53,7 @@ impl Display {
         self.clear_screen()?;
         execute!(
             stdout(),
-            SetForegroundColor(Color::DarkCyan),
+            SetForegroundColor(COLOR_CYAN),
             Print(format!("♪ {} - {}\n", track_name, artist_name)),
             ResetColor,
             Print("\n⏳ Fetching lyrics from Spotify...\n")
@@ -59,7 +66,7 @@ impl Display {
         self.clear_screen()?;
         execute!(
             stdout(),
-            SetForegroundColor(Color::DarkCyan),
+            SetForegroundColor(COLOR_CYAN),
             Print(format!("♪ {} - {}\n", track_name, artist_name)),
             ResetColor,
             Print("\n✓ Lyrics fetched\n"),
@@ -73,7 +80,7 @@ impl Display {
         self.clear_screen()?;
         execute!(
             stdout(),
-            SetForegroundColor(Color::DarkGrey),
+            SetForegroundColor(COLOR_DIM),
             Print("⏸  No song currently playing\n"),
             Print("   Start playing a song on Spotify to see lyrics...\n"),
             ResetColor
@@ -86,7 +93,7 @@ impl Display {
         self.clear_screen()?;
         execute!(
             stdout(),
-            SetForegroundColor(Color::Red),
+            SetForegroundColor(COLOR_RED),
             Print("✗ "),
             Print(message),
             Print("\n"),
@@ -117,7 +124,7 @@ impl Display {
 
         execute!(
             stdout(),
-            SetForegroundColor(Color::DarkCyan),
+            SetForegroundColor(COLOR_CYAN),
             Print(format!("♪ {} - {}\n", track_name, artist_name)),
             Print(format!("  {}\n", translated_title)),
             Print("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"),
@@ -177,7 +184,7 @@ impl Display {
         if is_current {
             execute!(
                 stdout(),
-                SetForegroundColor(Color::Yellow),
+                SetForegroundColor(COLOR_YELLOW),
                 Print("► ".bold()),
                 Print(line.original_text.as_str().bold()),
                 Print("\n  "),
@@ -188,14 +195,14 @@ impl Display {
         } else if is_past {
             execute!(
                 stdout(),
-                SetForegroundColor(Color::DarkGrey),
+                SetForegroundColor(COLOR_DIM),
                 Print(format!("  {}\n  {}\n\n", line.original_text, translated)),
                 ResetColor
             )?;
         } else {
             execute!(
                 stdout(),
-                SetForegroundColor(Color::AnsiValue(244)),
+                SetForegroundColor(COLOR_MUTED),
                 Print(format!("  {}\n  {}\n\n", line.original_text, translated)),
                 ResetColor
             )?;
