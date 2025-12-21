@@ -113,22 +113,29 @@ impl Translator {
 
         let lyrics_text = numbered_lines.join("\n");
 
-        let system = "You are a real-time lyrics translator for a personal music player application. Your purpose is to translate song lyrics that are being displayed as synchronized subtitles while the user listens to music on their licensed Spotify Premium account. This is analogous to how streaming services provide subtitles for foreign language films - you are providing an accessibility feature for personal, real-time comprehension. Always provide complete translations.".to_string();
+        let system =
+            "You are a translation API. Output only valid JSON. No commentary.".to_string();
 
         let prompt = format!(
-            "Translate this song title and lyrics to English. Line 1 is the title. Maintain poetic flow and emotional tone. Return a JSON array with exactly {} translations (one for the title, then one for each lyric line). For empty lines or music symbols, return an empty string. Format: [\"title translation\", \"lyric1 translation\", \"lyric2 translation\", ...]\n\nTitle and Lyrics:\n{}",
+            "Translate each line to English. Output a JSON array with exactly {} strings. Empty input lines become empty strings.\n\n{}",
             texts.len(),
             lyrics_text
         );
 
         let request = ClaudeRequest {
-            model: "claude-sonnet-4-5-20250929".to_string(),
+            model: "claude-opus-4-5-20251101".to_string(),
             max_tokens: 4096,
             system,
-            messages: vec![ClaudeMessage {
-                role: "user".to_string(),
-                content: prompt,
-            }],
+            messages: vec![
+                ClaudeMessage {
+                    role: "user".to_string(),
+                    content: prompt,
+                },
+                ClaudeMessage {
+                    role: "assistant".to_string(),
+                    content: "[".to_string(),
+                },
+            ],
         };
 
         let response = self
@@ -185,14 +192,10 @@ impl Translator {
             .map(|c| c.text.as_str())
             .unwrap_or("");
 
-        let json_start = response_text.find('[').unwrap_or(0);
-        let json_end = response_text
-            .rfind(']')
-            .map(|i| i + 1)
-            .unwrap_or(response_text.len());
-        let json_str = &response_text[json_start..json_end];
+        // Prepend "[" since we used it as a prefill
+        let json_str = format!("[{}", response_text);
 
-        let translations: Vec<String> = serde_json::from_str(json_str)
+        let translations: Vec<String> = serde_json::from_str(&json_str)
             .with_context(|| format!("Failed to parse JSON array from response: {}", json_str))?;
 
         if translations.len() != texts.len() {
