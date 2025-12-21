@@ -8,11 +8,11 @@ use crossterm::{
 use std::io::{Write, stdout};
 
 // 256-color palette for broad terminal compatibility
-const COLOR_CYAN: Color = Color::AnsiValue(37);    // Cyan
+const COLOR_CYAN: Color = Color::AnsiValue(37); // Cyan
 const COLOR_YELLOW: Color = Color::AnsiValue(220); // Gold/Yellow
-const COLOR_RED: Color = Color::AnsiValue(196);    // Bright red
-const COLOR_DIM: Color = Color::AnsiValue(243);    // Dark gray
-const COLOR_MUTED: Color = Color::AnsiValue(250);  // Light gray
+const COLOR_RED: Color = Color::AnsiValue(196); // Bright red
+const COLOR_DIM: Color = Color::AnsiValue(243); // Dark gray
+const COLOR_MUTED: Color = Color::AnsiValue(250); // Light gray
 
 pub struct Display {
     last_current_index: Option<usize>,
