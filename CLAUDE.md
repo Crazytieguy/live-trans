@@ -1,2 +1,6 @@
 - See @README.md for project details
 - Don't publish or release without asking me
+- Run `cargo fmt`, `cargo clippy --all-targets`, and `cargo test` before committing
+- Release process: bump version in Cargo.toml, commit, then `git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z`
+- The automated workflow creates the GitHub release (don't create manually)
+- Bump patch version unless told otherwise
