@@ -6,6 +6,36 @@ use crossterm::{
     terminal::{self, ClearType},
 };
 use std::io::{Write, stdout};
+use unicode_width::UnicodeWidthStr;
+
+/// Check if text starts with an RTL character (Hebrew, Arabic, etc.)
+fn is_rtl_text(text: &str) -> bool {
+    for c in text.chars() {
+        // Hebrew: U+0590-U+05FF, Arabic: U+0600-U+06FF, Arabic Extended: U+08A0-U+08FF
+        if ('\u{0590}'..='\u{05FF}').contains(&c)
+            || ('\u{0600}'..='\u{06FF}').contains(&c)
+            || ('\u{08A0}'..='\u{08FF}').contains(&c)
+        {
+            return true;
+        }
+        // If we hit a strong LTR character first, it's LTR
+        if c.is_ascii_alphabetic() {
+            return false;
+        }
+    }
+    false
+}
+
+/// Right-justify text by adding left padding to reach the target width.
+fn right_justify(text: &str, target_width: usize) -> String {
+    let text_width = text.width();
+    if text_width < target_width {
+        let padding = target_width - text_width;
+        format!("{}{}", " ".repeat(padding), text)
+    } else {
+        text.to_string()
+    }
+}
 
 // 256-color palette for broad terminal compatibility
 const COLOR_CYAN: Color = Color::AnsiValue(37); // Cyan
@@ -134,11 +164,27 @@ impl Display {
         let (start_index, end_index) =
             self.calculate_window(current_index, lyrics.len(), progress_ms, lyrics);
 
+        // Calculate max width across both original and translated lyrics for right-justification
+        let visible_lyrics = &lyrics[start_index..end_index];
+        let max_width = visible_lyrics
+            .iter()
+            .flat_map(|line| {
+                let original_width = line.original_text.width();
+                let translated_width = line
+                    .translated_text
+                    .as_ref()
+                    .map(|t| t.width())
+                    .unwrap_or(0);
+                [original_width, translated_width]
+            })
+            .max()
+            .unwrap_or(0);
+
         let all_lyrics_past = lyrics
             .last()
             .is_some_and(|last| progress_ms > last.end_time_ms);
 
-        for (i, line) in lyrics[start_index..end_index].iter().enumerate() {
+        for (i, line) in visible_lyrics.iter().enumerate() {
             let absolute_index = start_index + i;
             let is_current = Some(absolute_index) == current_index;
 
@@ -148,7 +194,7 @@ impl Display {
                 current_index.is_some_and(|curr| absolute_index < curr)
             };
 
-            self.render_line(line, is_current, is_past)?;
+            self.render_line(line, is_current, is_past, max_width)?;
         }
 
         stdout().flush()?;
@@ -178,15 +224,28 @@ impl Display {
         }
     }
 
-    fn render_line(&self, line: &LyricLine, is_current: bool, is_past: bool) -> Result<()> {
+    fn render_line(
+        &self,
+        line: &LyricLine,
+        is_current: bool,
+        is_past: bool,
+        max_width: usize,
+    ) -> Result<()> {
         let translated = line.translated_text.as_deref().unwrap_or("...");
+
+        // Right-justify RTL text to align with the longest line
+        let original = if is_rtl_text(&line.original_text) {
+            right_justify(&line.original_text, max_width)
+        } else {
+            line.original_text.clone()
+        };
 
         if is_current {
             execute!(
                 stdout(),
                 SetForegroundColor(COLOR_YELLOW),
                 Print("► ".bold()),
-                Print(line.original_text.as_str().bold()),
+                Print(original.as_str().bold()),
                 Print("\n  "),
                 Print(translated.bold()),
                 Print("\n\n"),
@@ -196,14 +255,14 @@ impl Display {
             execute!(
                 stdout(),
                 SetForegroundColor(COLOR_DIM),
-                Print(format!("  {}\n  {}\n\n", line.original_text, translated)),
+                Print(format!("  {}\n  {}\n\n", original, translated)),
                 ResetColor
             )?;
         } else {
             execute!(
                 stdout(),
                 SetForegroundColor(COLOR_MUTED),
-                Print(format!("  {}\n  {}\n\n", line.original_text, translated)),
+                Print(format!("  {}\n  {}\n\n", original, translated)),
                 ResetColor
             )?;
         }
