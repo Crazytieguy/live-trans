@@ -164,9 +164,8 @@ impl Display {
         let (start_index, end_index) =
             self.calculate_window(current_index, lyrics.len(), progress_ms, lyrics);
 
-        // Calculate max width across both original and translated lyrics for right-justification
-        let visible_lyrics = &lyrics[start_index..end_index];
-        let max_width = visible_lyrics
+        // Calculate max width across ALL lyrics (original + translated) for consistent alignment
+        let max_width = lyrics
             .iter()
             .flat_map(|line| {
                 let original_width = line.original_text.width();
@@ -179,6 +178,8 @@ impl Display {
             })
             .max()
             .unwrap_or(0);
+
+        let visible_lyrics = &lyrics[start_index..end_index];
 
         let all_lyrics_past = lyrics
             .last()
