@@ -1,6 +1,4 @@
-/target
 .env
-.spotify_cache
 .spotify_token_cache.json
 .lyrics_translation_cache.json
 debug.log

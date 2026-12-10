@@ -1,0 +1,1553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Live Trans</title>
+<meta name="claude:search" content="Synced Spotify lyrics with live English translations.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions":["full-access"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Hebrew:wght@400;500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* ============================== Base ============================== */
+:root {
+  --accent: 140, 170, 255;          /* r, g, b — replaced from album art */
+  --accent2: 90, 70, 160;
+  --bg: #09090d;
+  --fg: 255, 255, 255;
+  --scale: 1;
+  --font: "Inter", "Noto Sans Hebrew", "Noto Sans JP", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ease: cubic-bezier(.22, .8, .24, 1);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg); color: rgb(var(--fg)); font-family: var(--font);
+  -webkit-font-smoothing: antialiased; overflow: hidden;
+}
+button { font: inherit; color: inherit; }
+a { color: inherit; }
+svg { display: block; }
+.hidden { display: none !important; }
+
+/* ============================== Backdrop ============================== */
+#bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; background: var(--bg); }
+#bg-art {
+  position: absolute; inset: -20%; background-size: cover; background-position: center;
+  filter: blur(80px) saturate(1.5) brightness(.75); transform: scale(1.15); opacity: 0;
+  transition: opacity 1.2s var(--ease), background-image .6s;
+}
+#bg-art.on { opacity: .9; }
+#bg-tint {
+  position: absolute; inset: 0;
+  background:
+    radial-gradient(120% 80% at 15% 0%, rgba(var(--accent), .30), transparent 60%),
+    radial-gradient(100% 80% at 100% 100%, rgba(var(--accent2), .35), transparent 60%),
+    linear-gradient(180deg, rgba(8,8,12,.45) 0%, rgba(8,8,12,.62) 50%, rgba(8,8,12,.8) 100%);
+  transition: background 1.2s;
+}
+
+/* ============================== App frame ============================== */
+#app { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; }
+header#bar {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "art meta controls";
+  gap: 14px 18px; align-items: center; padding: 16px clamp(16px, 3vw, 36px) 12px;
+}
+#bar.no-art { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "meta controls"; }
+#bar.hidden-meta { grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "meta controls"; }
+#art {
+  grid-area: art; width: 64px; height: 64px; border-radius: 10px; object-fit: cover;
+  box-shadow: 0 10px 30px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.08);
+  opacity: 0; transition: opacity .45s var(--ease);
+}
+#art.loaded { opacity: 1; }
+.big-art { opacity: 0; transition: opacity .5s var(--ease); }
+.big-art.loaded { opacity: 1; }
+#meta { grid-area: meta; min-width: 0; }
+#title-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+#title { font-size: 19px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#title-tr { font-size: 15px; font-weight: 500; color: rgba(var(--fg), .62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1000; }
+#title-tr::before { content: "· "; opacity: .6; }
+#artists .sepdot { opacity: .55; }
+#artists .album { color: rgba(var(--fg), .6); }
+#artists { margin-top: 3px; font-size: 14px; color: rgba(var(--fg), .74); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; letter-spacing: .01em; white-space: nowrap;
+  background: rgba(255,255,255,.1); color: rgba(var(--fg), .85); border: 1px solid rgba(255,255,255,.08);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+.chip svg { width: 13px; height: 13px; }
+.chip.accent { background: rgba(var(--accent), .22); border-color: rgba(var(--accent), .35); }
+.chip.warn { background: rgba(255, 170, 60, .18); border-color: rgba(255,170,60,.35); color: #ffd9a6; }
+.chip .spin { width: 11px; height: 11px; border-radius: 50%; border: 2px solid rgba(255,255,255,.3); border-top-color: #fff; animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+#controls { grid-area: controls; display: flex; gap: 4px; align-items: center; padding: 4px; border-radius: 14px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.07); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.ctl {
+  height: 34px; min-width: 34px; padding: 0 11px; border-radius: 10px; border: 0; background: transparent; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: 13px; font-weight: 600;
+  color: rgba(var(--fg), .72); transition: background .2s, color .2s;
+}
+.ctl:hover { background: rgba(255,255,255,.08); color: rgba(var(--fg), .9); }
+.ctl[aria-pressed="true"] { background: rgba(var(--accent), .26); color: #fff; box-shadow: inset 0 0 0 1px rgba(var(--accent), .5); }
+.ctl[aria-pressed="false"] { color: rgba(var(--fg), .6); }
+.ctl .aa { font-weight: 700; line-height: 1; }
+.ctl:focus-visible, .btn:focus-visible { outline: 2px solid rgba(var(--accent), .9); outline-offset: 2px; }
+.ctl svg { width: 16px; height: 16px; }
+.ctl .k { font-size: 10px; opacity: .6; font-weight: 600; border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; line-height: 14px; }
+#controls.minimal .sep { display: none; }
+.sep { width: 1px; height: 20px; background: rgba(255,255,255,.12); margin: 0 3px; }
+
+#progress { position: relative; height: 3px; margin: 0 clamp(16px, 3vw, 36px); border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; }
+#progress-fill { position: absolute; inset: 0; transform-origin: left; transform: scaleX(0); background: linear-gradient(90deg, rgba(var(--accent), .9), rgba(255,255,255,.95)); border-radius: 3px; }
+#times { display: flex; justify-content: space-between; margin: 5px clamp(16px, 3vw, 36px) 0; font-size: 11px; font-variant-numeric: tabular-nums; color: rgba(var(--fg), .66); }
+
+#banners { padding: 0 clamp(16px, 3vw, 36px); display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.banner {
+  margin-top: 10px; max-width: 760px; width: 100%; display: flex; gap: 12px; align-items: center; padding: 10px 12px 10px 14px; border-radius: 12px;
+  background: rgba(20,20,26,.6); border: 1px solid rgba(255,255,255,.1); font-size: 14px; line-height: 1.4; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  animation: drop .5s var(--ease);
+}
+.banner svg { width: 18px; height: 18px; flex: none; }
+.banner .txt { flex: 1; min-width: 0; }
+.banner .txt b { font-weight: 700; }
+.banner .txt span { color: rgba(var(--fg), .7); }
+.banner.soft { border-color: rgba(255,200,120,.22); background: rgba(28,24,20,.62); }
+.banner.soft svg { color: #ffd08a; }
+.banner.info svg { color: rgba(var(--accent), 1); }
+.banner.info { border-color: rgba(var(--accent), .3); }
+.banner.quiet { width: auto; max-width: max-content; padding: 7px 14px; gap: 10px; font-size: 13px; background: rgba(20,20,26,.45); border-color: rgba(255,255,255,.07); color: rgba(var(--fg), .72); }
+.banner.quiet .spin { width: 12px; height: 12px; }
+@keyframes drop { from { opacity: 0; transform: translateY(-6px); } }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 999px; border: 0; cursor: pointer;
+  background: rgba(255,255,255,.14); color: #fff; font-size: 13px; font-weight: 700; text-decoration: none; white-space: nowrap; transition: background .2s, transform .2s;
+}
+.btn:hover { background: rgba(255,255,255,.22); }
+.btn:active { transform: scale(.97); }
+.btn svg { width: 15px; height: 15px; }
+.btn.primary { height: 48px; padding: 0 26px; font-size: 15px; background: #fff; color: #111; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.btn.primary:hover { background: #f0f0f0; }
+
+/* ============================== Stage ============================== */
+main#stage { position: relative; flex: 1; min-height: 0; }
+#lyrics-scroll {
+  position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, transparent 18px, #000 max(16%, 90px), #000 82%, transparent 100%);
+          mask-image: linear-gradient(180deg, transparent 0, transparent 18px, #000 max(16%, 90px), #000 82%, transparent 100%);
+}
+#lyrics-scroll::-webkit-scrollbar { display: none; }
+#lyrics { max-width: 860px; margin: 0 auto; padding: 38vh clamp(20px, 5vw, 48px) 55vh; }
+#lyrics.unsynced { padding-top: max(18vh, 110px); padding-bottom: 30vh; }
+
+.line {
+  position: relative; padding: calc(10px * var(--scale)) 14px; margin: 0 -14px; border-radius: 14px; cursor: pointer;
+  opacity: .56; transform-origin: left center; transition: opacity .5s var(--ease), transform .6s var(--ease), filter .6s, background .3s;
+}
+.line.rtl { transform-origin: right center; }
+/* synced lines: click to play from there — a small play mark in the gutter on hover */
+.line.seekable::after {
+  content: ""; position: absolute; top: calc((10px + clamp(22px, 3.1vw, 38px) * .625) * var(--scale)); left: 2px; transform: translateY(-50%);
+  border: 5px solid transparent; border-left: 7px solid rgba(var(--accent), .95); border-right-width: 0; opacity: 0; transition: opacity .2s;
+}
+.line.seekable.rtl::after { left: auto; right: 2px; border-left-width: 0; border-right: 7px solid rgba(var(--accent), .95); }
+.line.seekable:hover::after { opacity: .9; }
+.line.seekable:active { background: rgba(var(--accent), .12); }
+.line:hover { background: rgba(255,255,255,.04); }
+.line.past { opacity: .42; }
+.line.cur { opacity: 1; transform: scale(1.035); }
+.line.pinned { background: rgba(var(--accent), .14); box-shadow: inset 3px 0 0 rgba(var(--accent), .9); }
+.line.rtl.pinned { box-shadow: inset -3px 0 0 rgba(var(--accent), .9); }
+#lyrics.paused .line.cur { opacity: .85; }
+.o, .t, .r { display: block; text-align: start; overflow-wrap: anywhere; }
+.line.rtl .t, .line.rtl .r { text-align: right; } /* keep the translation aligned with its RTL original */
+.line.gap .dots-row { display: block; text-align: start; }
+#lyrics.enter { animation: lyrics-in .7s var(--ease); }
+@keyframes lyrics-in { from { opacity: 0; transform: translateY(10px); } }
+#title, #title-tr, #artists { text-align: left; }
+/* Each line: English translation first and most prominent, the original under it, romanization smallest.
+   Lines without a translation (English songs, untranslated lines, translation hidden) promote the original. */
+#lyrics {
+  --fs-1: calc(clamp(22px, 3.1vw, 38px) * var(--scale));
+  --fs-2: calc(clamp(16px, 1.9vw, 23px) * var(--scale));
+  --fs-3: calc(clamp(13px, 1.35vw, 17px) * var(--scale));
+}
+.t { font-size: var(--fs-1); line-height: 1.25; font-weight: 700; letter-spacing: -.012em; color: #fff; }
+.o { font-size: var(--fs-2); line-height: 1.35; margin-top: 4px; font-weight: 500; color: rgba(var(--fg), .68); color: color-mix(in srgb, rgb(var(--accent)) 22%, rgba(255,255,255,.7)); transition: color .6s var(--ease); }
+.r { font-size: var(--fs-3); line-height: 1.4; margin-top: 2px; font-weight: 500; font-style: italic; color: rgba(var(--fg), .66); letter-spacing: .01em; }
+.t:empty { display: none; }
+.t:empty + .o, #lyrics.hide-t .o, #lyrics.no-trans .o { font-size: var(--fs-1); line-height: 1.25; margin-top: 0; font-weight: 700; letter-spacing: -.012em; color: #fff; }
+.t:empty ~ .r, #lyrics.hide-t .r, #lyrics.no-trans .r { margin-top: 3px; }
+/* still translating: the placeholder holds the prominent slot and the original stays bright until its translation lands */
+.t:has(> .shimmer) + .o { color: rgba(var(--fg), .92); }
+.t > .shimmer { height: .5em; opacity: .75; } /* lighter than the text it stands in for, but the slot keeps its full line height */
+.line.cur .t, .line.cur .t:empty + .o, #lyrics.hide-t .line.cur .o, #lyrics.no-trans .line.cur .o { text-shadow: 0 0 28px rgba(var(--accent), .45); }
+.shimmer {
+  display: inline-block; height: .8em; width: var(--w, 60%); border-radius: 6px; vertical-align: middle;
+  background: linear-gradient(90deg, rgba(255,255,255,.07) 0%, rgba(255,255,255,.2) 50%, rgba(255,255,255,.07) 100%);
+  background-size: 200% 100%; animation: shimmer 1.6s linear infinite;
+}
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.t.fresh { animation: fadein .7s var(--ease); }
+.swap { animation: fadein .6s var(--ease); }
+@keyframes fadein { from { opacity: 0; transform: translateY(4px); } }
+
+#lyrics.hide-o .o { display: none; }
+#lyrics.hide-o .t:empty + .o { display: block; } /* nothing to show in its place (e.g. an English line) */
+#lyrics.hide-o .r { margin-top: 6px; }
+#lyrics.hide-t .t, #lyrics.no-trans .t { display: none; }
+#lyrics.hide-r .r { display: none; }
+
+.line.gap { cursor: default; padding-top: calc(16px * var(--scale)); padding-bottom: calc(16px * var(--scale)); }
+.line.gap:hover { background: none; }
+.dots { display: inline-flex; gap: 8px; }
+.dots i { width: 9px; height: 9px; border-radius: 50%; background: currentColor; opacity: .5; }
+.line.gap.cur .dots i { animation: breathe 1.6s ease-in-out infinite; }
+.line.gap.cur .dots i:nth-child(2) { animation-delay: .2s; }
+.line.gap.cur .dots i:nth-child(3) { animation-delay: .4s; }
+@keyframes breathe { 50% { opacity: 1; transform: scale(1.35); } }
+
+/* unsynced: everything readable, gentle approximate marker */
+#lyrics.unsynced .line { opacity: .82; transform: none; }
+#lyrics.unsynced .line.approx { opacity: 1; background: rgba(255,255,255,.05); }
+#lyrics.unsynced .line.approx::before {
+  content: ""; position: absolute; top: 14px; bottom: 14px; inset-inline-start: -2px; width: 3px; border-radius: 3px; background: rgba(var(--accent), .75);
+}
+#lyrics.unsynced .line.rtl.approx::before { inset-inline-start: auto; inset-inline-end: -2px; }
+#lyrics.unsynced { --fs-1: calc(clamp(20px, 2.5vw, 30px) * var(--scale)); --fs-2: calc(clamp(15px, 1.6vw, 20px) * var(--scale)); }
+@media (min-width: 1100px) {
+  /* side-by-side for unsynced lyrics on wide screens */
+  #lyrics.unsynced.side:not(.hide-o):not(.hide-t):not(.no-trans) { max-width: 1200px; }
+  #lyrics.unsynced.side:not(.hide-o):not(.hide-t):not(.no-trans) .line { display: grid; grid-template-columns: 1fr 1fr; column-gap: 48px; align-items: baseline; }
+  /* translation column first; the original (and its romanization) beside it */
+  #lyrics.unsynced.side:not(.hide-o):not(.hide-t):not(.no-trans) .t { grid-column: 1; grid-row: 1; text-align: left; }
+  #lyrics.unsynced.side:not(.hide-o):not(.hide-t):not(.no-trans) .o { grid-column: 2; grid-row: 1; margin-top: 0; }
+  #lyrics.unsynced.side:not(.hide-o):not(.hide-t):not(.no-trans) .r { grid-column: 2; grid-row: 2; }
+  #lyrics.unsynced.side:not(.hide-o):not(.hide-t):not(.no-trans) .t:empty + .o,
+  #lyrics.unsynced.side:not(.hide-o):not(.hide-t):not(.no-trans) .t:empty ~ .r { grid-column: 1; }
+}
+
+.lyrics-note {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 26px; padding: 10px 14px; border-radius: 12px; font-size: 13.5px; line-height: 1.45;
+  background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.08); color: rgba(var(--fg), .78);
+}
+.lyrics-note svg { width: 18px; height: 18px; flex: none; color: rgba(var(--accent), 1); }
+.lyrics-end { margin-top: 40px; text-align: center; font-size: 13px; color: rgba(var(--fg), .5); letter-spacing: .12em; text-transform: uppercase; }
+
+#follow {
+  position: absolute; left: 50%; bottom: max(22px, calc(env(safe-area-inset-bottom) + 10px)); transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+  transition: opacity .3s, transform .3s var(--ease); z-index: 3; background: rgba(255,255,255,.92); color: #111;
+}
+#follow.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+#follow:hover { background: #fff; }
+
+/* ============================== Center screens ============================== */
+#screen { position: absolute; inset: 0; overflow-y: auto; display: flex; align-items: center; justify-content: center; padding: 24px clamp(20px, 5vw, 48px); }
+.card { max-width: 560px; width: 100%; text-align: center; animation: rise .7s var(--ease); }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+.card .icon {
+  width: 84px; height: 84px; margin: 0 auto 26px; border-radius: 26px; display: grid; place-items: center;
+  background: linear-gradient(145deg, rgba(var(--accent), .45), rgba(var(--accent2), .35)); border: 1px solid rgba(255,255,255,.15);
+  box-shadow: 0 20px 60px rgba(0,0,0,.35);
+}
+.card .icon svg { width: 38px; height: 38px; }
+.card h1, .card h2 { text-wrap: balance; }
+.card p { text-wrap: pretty; }
+.card h1 { margin: 0 0 10px; font-size: clamp(26px, 4vw, 38px); font-weight: 800; letter-spacing: -.025em; line-height: 1.15; }
+.card h2 { margin: 0 0 6px; font-size: clamp(18px, 2.4vw, 22px); font-weight: 600; color: rgba(var(--fg), .75); }
+.card p { margin: 0 auto 22px; max-width: 460px; font-size: 15.5px; line-height: 1.6; color: rgba(var(--fg), .68); }
+.card .fine { font-size: 13px; color: rgba(var(--fg), .62); margin-top: 18px; margin-bottom: 0; }
+.card .fine.strong { font-size: 14px; color: rgba(var(--fg), .78); }
+.card .fine.errtxt { color: #ffb4a8; }
+.card .fine a { color: #fff; text-decoration-color: rgba(255,255,255,.4); text-underline-offset: 3px; }
+.card .actions { margin-top: 4px; display: flex; gap: 10px; justify-content: center; align-items: center; flex-wrap: wrap; }
+.big-art { width: min(300px, 62vw); aspect-ratio: 1; border-radius: 18px; object-fit: cover; margin: 0 auto 30px; display: block; box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.1); }
+.big-art.breathe { animation: art-breathe 7s ease-in-out infinite; }
+@keyframes art-breathe { 50% { transform: scale(1.025); box-shadow: 0 36px 100px rgba(0,0,0,.6), 0 0 60px rgba(var(--accent), .25); } }
+.eq { display: inline-flex; gap: 4px; align-items: flex-end; height: 22px; margin-bottom: 18px; }
+.eq i { width: 4px; border-radius: 2px; background: rgba(var(--accent), 1); background: color-mix(in srgb, rgb(var(--accent)) 60%, white); height: 30%; animation: eq 1.2s ease-in-out infinite; }
+.eq i:nth-child(2) { animation-delay: -.3s; } .eq i:nth-child(3) { animation-delay: -.6s; } .eq i:nth-child(4) { animation-delay: -.9s; }
+.eq.still i { animation: none; opacity: .7; }
+.eq.still i:nth-child(1) { height: 35%; } .eq.still i:nth-child(2) { height: 70%; } .eq.still i:nth-child(3) { height: 50%; } .eq.still i:nth-child(4) { height: 85%; }
+.eq.idle i { animation: eq-idle 3.2s ease-in-out infinite; opacity: .75; }
+@keyframes eq-idle { 0%, 100% { height: 28%; } 50% { height: 72%; } }
+.banner .txt { text-wrap: pretty; }
+@keyframes eq { 50% { height: 100%; } }
+.skeleton { max-width: 560px; margin: 0 auto; text-align: start; }
+.skeleton .shimmer { display: block; height: 26px; margin: 22px auto; border-radius: 9px; }
+.skeleton .shimmer:nth-child(even) { height: 16px; margin-top: -12px; opacity: .6; }
+
+/* ============================== Misc controls ============================== */
+.ctl:disabled { opacity: .45; cursor: default; }
+#controls.pending .ctl { opacity: .45; pointer-events: none; }
+.ctl:disabled:hover { background: transparent; }
+.btn:disabled { opacity: .7; cursor: default; }
+.btn.accent { background: rgba(var(--accent), .32); box-shadow: inset 0 0 0 1px rgba(var(--accent), .5); }
+.btn.accent:hover { background: rgba(var(--accent), .45); }
+.spin { display: inline-block; width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid rgba(255,255,255,.28); border-top-color: #fff; animation: spin .9s linear infinite; }
+.spin.dark { border-color: rgba(0,0,0,.18); border-top-color: #111; }
+
+/* ============================== Desktop app window ============================== */
+header#bar { app-region: drag; -webkit-app-region: drag; }
+header#bar #controls, header#bar button, header#bar a { app-region: no-drag; -webkit-app-region: no-drag; }
+html.desktop header#bar { padding-top: 40px; } /* room for the traffic lights (hiddenInset title bar) */
+html.desktop #toast { top: 6px; }
+
+/* ============================== Toast ============================== */
+#toast { position: fixed; left: 50%; top: 18px; transform: translate(-50%, -12px); opacity: 0; transition: .3s var(--ease); z-index: 9; pointer-events: none;
+  background: rgba(255,255,255,.95); color: #111; font-size: 13px; font-weight: 600; padding: 8px 14px; border-radius: 999px; box-shadow: 0 10px 30px rgba(0,0,0,.3); }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ============================== Responsive ============================== */
+@media (max-width: 760px) {
+  header#bar { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "art meta" "controls controls"; gap: 12px 14px; padding-top: 14px; }
+  #bar.hidden-meta, #bar.no-art { grid-template-columns: minmax(0,1fr); grid-template-areas: "meta" "controls"; }
+  #bar.hidden-meta { grid-template-areas: "controls"; }
+  #art { width: 56px; height: 56px; }
+  #title { font-size: 17px; }
+  #title-row { flex-direction: column; align-items: stretch; gap: 1px; }
+  #title-tr { font-size: 14px; }
+  #title-tr::before { content: ""; }
+  #controls { justify-self: stretch; justify-content: space-between; }
+  .ctl .lbl, .ctl .k { display: none; }
+  .ctl { flex: 1; }
+  #chips { flex-wrap: wrap; margin-top: 6px; }
+  .mhide { display: none; }
+  #art { width: 52px; height: 52px; }
+  .ctl { height: 32px; }
+  .line.cur { transform: scale(1.02); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
+  .line.cur { transform: none; }
+}
+</style>
+</head>
+<body>
+<div id="bg"><div id="bg-art"></div><div id="bg-tint"></div></div>
+<div id="app">
+  <header id="bar">
+    <img id="art" alt="" class="hidden">
+    <div id="meta" class="hidden">
+      <div id="title-row"><div id="title" dir="auto"></div><div id="title-tr" dir="auto" class="hidden"></div></div>
+      <div id="artists" dir="auto"></div>
+      <div id="chips"></div>
+    </div>
+    <div id="controls" class="hidden" role="toolbar" aria-label="Display options">
+      <button class="ctl" id="c-t" data-pref="t" title="Translation (T)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h8M8 3v2m2.5 0c-.8 4.2-3.3 7.4-6.5 9m2.2-6c1 2.4 2.8 4.3 5.3 5.4M13 21l4.5-10L22 21m-7.5-3.5h6"/></svg><span class="lbl">Translation</span><span class="k">T</span></button>
+      <button class="ctl" id="c-o" data-pref="o" title="Original (O)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7V5h16v2M9 19h6M12 5v14"/></svg><span class="lbl">Original</span><span class="k">O</span></button>
+      <button class="ctl" id="c-r" data-pref="r" title="Romanized (R)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20 10 6l5 14M7 15h6M17 9v11"/><circle cx="17" cy="5.5" r="1"/></svg><span class="lbl">Romanized</span><span class="k">R</span></button>
+      <span class="sep"></span>
+      <button class="ctl" id="c-minus" title="Smaller text (-)" aria-label="Smaller text"><span class="aa" style="font-size:12px">A</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="width:11px;height:11px;margin-left:-4px"><path d="M6 12h12"/></svg></button>
+      <button class="ctl" id="c-plus" title="Larger text (+)" aria-label="Larger text"><span class="aa" style="font-size:16px">A</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" style="width:11px;height:11px;margin-left:-4px"><path d="M6 12h12M12 6v12"/></svg></button>
+    </div>
+  </header>
+  <div id="prog-wrap" class="hidden"><div id="progress"><div id="progress-fill"></div></div><div id="times"><span id="t-cur">0:00</span><span id="t-dur">0:00</span></div></div>
+  <div id="banners"></div>
+  <main id="stage">
+    <section id="lyrics-view" class="hidden"><div id="lyrics-scroll"><div id="lyrics"></div></div>
+      <button id="follow" class="btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m-6-6 6 6 6-6"/></svg>Current line</button>
+    </section>
+    <section id="screen"></section>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   Live Trans — one page, installed as an app from the Claude desktop app.
+
+   An artifact page can't make network requests to other hosts, so every
+   HTTP request (Spotify, LRCLIB, album art) runs /usr/bin/curl through
+   claude.use("desktop").childProcess. The request goes to curl as a config
+   on stdin: no token is ever in a command line, and nothing is
+   interpolated into a shell command. The Spotify logins and the
+   translations are files under CACHE_DIR (desktop.fs). Translation is
+   Claude, through claude.use("sample").
+   ===================================================================== */
+
+const MODEL = "claude-opus-5-5";
+const CACHE_DIR = "~/Library/Caches/com.live-trans.live-trans";
+const API = "https://api.spotify.com/v1";
+const TOKEN_URL = "https://accounts.spotify.com/api/token";
+// Two Spotify logins. "web" is Live Trans's own app, for the Web API (now playing, queue, seek). "lyrics" is
+// Spotify's desktop client: only its tokens may read Spotify's lyrics, and its Web API quota is shared with
+// every other tool that borrows it (constant HTTP 429), so it is used for nothing else.
+const ACCOUNTS = {
+  web: { file: "spotify_token_web.json", client: "550321b021d1484ba7cf0e0034d82081", redirect: "http://127.0.0.1:8888/callback",
+    scope: "user-read-currently-playing user-read-playback-state user-modify-playback-state" },
+  lyrics: { file: "spotify_token_v2.json", client: "65b708073fc0480ea92a077233ca87bd", redirect: "http://127.0.0.1:8898/login", scope: "streaming" },
+};
+
+const $ = (s) => document.querySelector(s);
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "html") el.innerHTML = v; // only for trusted static SVG
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : String(kid));
+  return el;
+}
+const ICON = {
+  music: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
+  link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',
+  mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg>',
+  warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
+  info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',
+  retry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
+  pause: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+  globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg>',
+  spark: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c.5 4.6 2.9 7 7.5 7.5v1C14.9 11 12.5 13.4 12 18h-1c-.5-4.6-2.9-7-7.5-7.5v-1C8.1 9 10.5 6.6 11 2z" transform="translate(.5 2)"/></svg>',
+  wave: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+  ad: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="m7 15 2.5-6 2.5 6M8 13h3M15 9v6h1.5a2.5 2.5 0 0 0 0-6z"/></svg>',
+  speaker: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="3"/><circle cx="12" cy="14" r="4"/><path d="M12 6h.01"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>',
+  download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg>',
+};
+const svg = (name) => h("span", { html: ICON[name], style: "display:contents" });
+const fmt = (ms) => { const s = Math.floor(Math.max(0, ms || 0) / 1000), p = (n) => String(n).padStart(2, "0"); return s >= 3600 ? `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}` : `${Math.floor(s / 60)}:${p(s % 60)}`; };
+const RTL_RE = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+const isRtl = (s) => { const m = (s || "").match(/[A-Za-z\u00c0-\u024f\u0370-\u03ff\u0400-\u04ff\u0590-\u08ff\u3040-\u9fff\uac00-\ud7af\ufb1d-\ufdff\ufe70-\ufefc]/); return !!m && RTL_RE.test(m[0]); };
+const LANG_NAMES = { he: "Hebrew", ja: "Japanese", es: "Spanish", ko: "Korean", ar: "Arabic", fr: "French", de: "German", pt: "Portuguese", it: "Italian", zh: "Chinese", ru: "Russian", tr: "Turkish", hi: "Hindi", en: "English", yi: "Yiddish", fa: "Persian" };
+const lyricTexts = (L) => (L && L.status === "ok" && Array.isArray(L.lines) ? L.lines.map((l) => String(l.text)) : null);
+const lyricSig = (L) => { const t = lyricTexts(L); if (!t) return "none"; const s = JSON.stringify(t); let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return `${t.length}:${(h >>> 0).toString(36)}`; };
+const errCode = (e) => { const m = String((e && e.message) || ""); const c = m.match(/^([A-Z][A-Z0-9_]+)\b/); return (e && e.code) || (c && c[1]) || ""; };
+const fail = (code, message) => Object.assign(new Error(message || code), { code });
+
+/* =====================================================================
+   HTTP (curl) and files
+   ===================================================================== */
+let desktop = null, sample = null;
+
+// a quoted curl config value; no value we send has control characters, so they are dropped rather than escaped
+const cq = (s) => '"' + String(s).replace(/[\u0000-\u001f\u007f]/g, "").replace(/[\\"]/g, "\\$&") + '"';
+function curlConfig(url, { method, headers, form, timeout = 10 } = {}) {
+  const c = [`url = ${cq(url)}`, 'proto = "=https"', "globoff", "silent", "show-error", `max-time = ${timeout}`];
+  if (method) c.push(`request = ${cq(method)}`, 'data = ""');
+  for (const [k, v] of Object.entries(headers || {})) c.push(`header = ${cq(`${k}: ${v}`)}`);
+  for (const [k, v] of Object.entries(form || {})) c.push(`data-urlencode = ${cq(`${k}=${v}`)}`);
+  return c.join("\n") + "\n";
+}
+// -> {status, body, retryAfter}; throws "network" when there was no HTTP answer
+async function http(url, opts = {}) {
+  const r = await desktop.childProcess.exec("/usr/bin/curl -q -K -", {
+    input: curlConfig(url, opts) + 'write-out = "\\n%{http_code} %header{retry-after}"\n', timeout: ((opts.timeout || 10) + 5) * 1000 });
+  const m = /\n(\d{3}) ?(.*)$/.exec(r.stdout || "");
+  if (r.code !== 0 || r.truncated || !m || m[1] === "000") throw fail("network", (r.stderr || "").trim() || "no answer");
+  return { status: +m[1], body: r.stdout.slice(0, m.index), retryAfter: m[2] };
+}
+async function readJson(path) {
+  try { return JSON.parse(await desktop.fs.readFile(path, "utf8")); }
+  catch (e) { if (errCode(e) === "EPERM") throw e; return null; }
+}
+// through a temporary file, so a crash can't leave half a file behind
+let tmpSeq = 0;
+async function writeJson(path, value) {
+  const tmp = `${path}.${Date.now().toString(36)}${++tmpSeq}.tmp`;
+  await desktop.fs.writeFile(tmp, JSON.stringify(value), "utf8");
+  await desktop.fs.rename(tmp, path);
+}
+
+/* =====================================================================
+   Spotify logins: token files, refresh, sign-in
+   ===================================================================== */
+// A token file is {access_token, expires_in, expires_at, refresh_token, scope}: the shape earlier versions
+// of Live Trans wrote, so those logins keep working.
+const tokens = { web: null, lyrics: null }; // null: not signed in
+const refreshing = { web: null, lyrics: null };
+const cooldown = { web: 0, lyrics: 0 };     // after an HTTP 429: no requests before this time
+// playback needs only the web login; without the lyrics login, lyrics come from LRCLIB (and a banner offers to reconnect)
+const connected = () => !!tokens.web;
+const tokenPath = (k) => `${CACHE_DIR}/${ACCOUNTS[k].file}`;
+const fresh = (t) => !!t && Date.parse(t.expires_at) - Date.now() > 60000;
+async function readToken(k) { const t = await readJson(tokenPath(k)); return t && t.access_token && t.refresh_token ? t : null; }
+async function saveToken(k, j, prev) {
+  const t = { access_token: j.access_token, expires_in: j.expires_in,
+    expires_at: new Date(Date.now() + j.expires_in * 1000).toISOString().replace("Z", "000Z"),
+    refresh_token: j.refresh_token || (prev && prev.refresh_token), scope: j.scope ?? ((prev && prev.scope) || "") };
+  if (!t.access_token || !t.refresh_token || !(t.expires_in > 0)) throw fail("spotify", "Unexpected token answer");
+  tokens[k] = t;
+  try { await writeJson(tokenPath(k), t); }
+  catch (e) { if (errCode(e) === "EPERM") throw e; console.warn("[live-trans] couldn't save the Spotify login:", e && e.message); }
+}
+// A valid access token. `stale` is one Spotify just rejected. Refreshes are single-flight per account.
+function accessToken(k, stale) {
+  const t = tokens[k];
+  if (fresh(t) && t.access_token !== stale) return Promise.resolve(t.access_token);
+  return (refreshing[k] ||= refresh(k, stale).finally(() => { refreshing[k] = null; }));
+}
+async function refresh(k, stale) {
+  // refresh tokens rotate, so the file wins: another window may have refreshed already
+  const usable = (t) => fresh(t) && t.access_token !== stale;
+  const cur = (await readToken(k)) || tokens[k];
+  if (usable(cur)) { tokens[k] = cur; return cur.access_token; }
+  if (!cur) { tokens[k] = null; throw fail("needs_login"); }
+  const r = await http(TOKEN_URL, { form: { grant_type: "refresh_token", refresh_token: cur.refresh_token, client_id: ACCOUNTS[k].client } });
+  if (r.status === 200) { await saveToken(k, JSON.parse(r.body), cur); return tokens[k].access_token; }
+  if (r.status !== 400 && r.status !== 401) throw fail("spotify", `Token refresh: HTTP ${r.status}`);
+  const disk = await readToken(k); // rejected: either another window rotated it a moment ago, or the login is gone
+  if (usable(disk)) { tokens[k] = disk; return disk.access_token; }
+  tokens[k] = null;
+  throw fail("needs_login");
+}
+// An authorized request. Throws "needs_login", "rate_limited" or "network"; other statuses are returned.
+async function spotify(k, url, opts = {}) {
+  if (Date.now() < cooldown[k]) throw fail("rate_limited");
+  const call = (tok) => http(url, { ...opts, headers: { ...opts.headers, Authorization: `Bearer ${tok}` } });
+  const tok = await accessToken(k);
+  let r = await call(tok);
+  if (r.status === 401) r = await call(await accessToken(k, tok));
+  if (r.status === 429) { cooldown[k] = Date.now() + Math.min(3600, Math.max(1, parseInt(r.retryAfter, 10) || 30)) * 1000; throw fail("rate_limited"); }
+  return r;
+}
+
+/* ---- sign-in: PKCE, with a one-shot listener on each account's redirect port ---- */
+// argv: port, path, state, next. Prints "ready" once bound, then "code <code>" or "error" for the first callback
+// carrying our state, and exits. `next` is where the browser goes after a successful callback.
+const LISTENER = String.raw`
+use IO::Socket::INET; use IO::Select;
+my ($port, $path, $state, $next) = @ARGV;
+$| = 1; $SIG{ALRM} = sub { exit 3 }; alarm 300;
+my $l = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => $port, Listen => 8, ReuseAddr => 1) or exit 2;
+print "ready\n";
+sub answer { my ($c, $head, $body) = @_; print $c "HTTP/1.1 $head\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " . length($body) . "\r\nConnection: close\r\n\r\n$body"; close $c }
+sub page { answer($_[0], "200 OK", "<!doctype html><meta charset=utf-8><title>Live Trans</title><body style='font:18px system-ui;background:#111;color:#eee;display:grid;place-items:center;height:100vh;margin:0'><p>$_[1]</p>") }
+while (my $c = $l->accept) {
+  next unless IO::Select->new($c)->can_read(3);
+  my $first = <$c> // "";
+  while (defined(my $hl = <$c>)) { last if $hl =~ /^\r?\n$/ }
+  my ($q) = $first =~ m{^GET \Q$path\E\?(\S*)} or do { answer($c, "404 Not Found", ""); next };
+  my %q = map { my ($k, $v) = split /=/, $_, 2; ($k, $v // "") } split /&/, $q;
+  if (($q{state} // "") ne $state) { page($c, "Expired sign-in link. Try again from Live Trans."); next }
+  if (($q{code} // "") eq "") { page($c, "Sign-in cancelled."); print "error\n"; exit }
+  if ($next ne "") { answer($c, "302 Found\r\nLocation: $next", "") } else { page($c, "Signed in. You can close this tab.") }
+  print "code $q{code}\n"; exit;
+}`;
+const rand = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"[b % 62]).join("");
+async function challenge(verifier) {
+  const b64url = (s) => s.trim().replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  if (crypto.subtle) return b64url(btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))))));
+  const r = await desktop.childProcess.exec("/usr/bin/openssl dgst -sha256 -binary | /usr/bin/base64", { input: verifier, timeout: 5000 });
+  return b64url(r.stdout);
+}
+// -> {ready, code, stop}: `ready` settles once the port is bound, `code` with the authorization code
+function listen(k, state, next) {
+  const u = new URL(ACCOUNTS[k].redirect);
+  const p = desktop.childProcess.spawn("/usr/bin/perl", ["-e", LISTENER, u.port, u.pathname, state, next || ""]);
+  let out = "", bound;
+  const ready = new Promise((r) => { bound = r; });
+  const code = new Promise((resolve, reject) => {
+    p.stdout.on("data", (d) => { out += d; if (out.includes("ready\n")) bound(); });
+    p.on("error", (e) => reject(errCode(e) === "EPERM" ? e : fail("login_failed", e && e.message)));
+    p.on("close", (c) => {
+      const m = /^code (\S+)$/m.exec(out);
+      if (m) { try { resolve(decodeURIComponent(m[1])); return; } catch {} }
+      reject(fail(c === 2 ? "port" : c === 3 ? "timeout" : "login_failed"));
+    });
+  });
+  code.catch(() => {}); // awaited later, in order
+  return { ready: Promise.race([ready, code]), code, stop: () => { Promise.resolve().then(() => p.kill()).catch(() => {}); } };
+}
+let login = null;    // {url, cancelled, stop()} while a sign-in is waiting on the browser
+let loginErr = null; // one line under the Connect button
+const LOGIN_ERR = {
+  port: "Port 8888 or 8898 is in use. Close the app using it and try again.",
+  timeout: "Sign-in timed out.",
+  login_failed: "Sign-in failed.",
+};
+// Gets whichever logins are missing in one browser trip: each listener answers its callback by sending the
+// browser on to the next account's Spotify page.
+async function connectSpotify() {
+  if (login) return;
+  const me = login = { url: null, cancelled: false, stop() {} };
+  loginErr = null; render();
+  let ls = [];
+  const check = () => { if (me.cancelled) throw fail("cancelled"); }; // after every wait: Cancel may have been clicked
+  try {
+    const steps = [];
+    for (const k of ["web", "lyrics"]) {
+      if (tokens[k]) continue;
+      const a = ACCOUNTS[k], verifier = rand(64), state = rand(24);
+      const q = new URLSearchParams({ client_id: a.client, response_type: "code", redirect_uri: a.redirect, code_challenge_method: "S256", code_challenge: await challenge(verifier), state, scope: a.scope });
+      check();
+      steps.push({ k, verifier, state, url: `https://accounts.spotify.com/authorize?${q}` });
+    }
+    if (!steps.length) throw fail("cancelled"); // nothing left to sign in to
+    ls = steps.map((s, i) => listen(s.k, s.state, steps[i + 1] && steps[i + 1].url));
+    me.stop = () => ls.forEach((l) => l.stop());
+    await Promise.all(ls.map((l) => l.ready));
+    check();
+    me.url = steps[0].url; render();
+    desktop.childProcess.spawn("/usr/bin/open", [steps[0].url]).on("error", (e) => console.warn("[live-trans] couldn't open the browser:", e && e.message));
+    for (const [i, s] of steps.entries()) {
+      const a = ACCOUNTS[s.k], code = await ls[i].code;
+      check();
+      const r = await http(TOKEN_URL, { form: { grant_type: "authorization_code", code, redirect_uri: a.redirect, client_id: a.client, code_verifier: s.verifier } });
+      check();
+      if (r.status !== 200) throw fail("login_failed", `Token exchange: HTTP ${r.status}`);
+      await saveToken(s.k, JSON.parse(r.body));
+      // lyrics looked up without Spotify's own lyrics login get another chance now
+      if (s.k === "lyrics") for (const [id, x] of [...work]) if (x.lyrics.status !== "ok") dropWork(id);
+    }
+  } catch (e) {
+    if (!me.cancelled && errCode(e) !== "cancelled") console.warn("[live-trans] sign-in:", errCode(e), e && e.message);
+    if (errCode(e) === "EPERM") { ls.forEach((l) => l.stop()); login = null; return lostPermission(); }
+    if (!me.cancelled && errCode(e) !== "cancelled") loginErr = LOGIN_ERR[errCode(e)] || LOGIN_ERR.login_failed;
+  } finally {
+    ls.forEach((l) => l.stop());
+  }
+  login = null; render(); wakePoll();
+}
+
+/* =====================================================================
+   Now playing, album art, seek
+   ===================================================================== */
+// the smallest image at least 300 px wide (Spotify lists 640/300/64), else the first
+const pickImage = (imgs) => { const a = (imgs || []).filter((i) => i && i.url); return (a.filter((i) => i.width >= 300).sort((x, y) => x.width - y.width)[0] || a[0] || {}).url || null; };
+// -> null (nothing playing) | {track_id, kind, title, artists, album, art, duration_ms, progress_ms, is_playing, device}
+// `full` asks for the whole player state, which also names the active device
+async function fetchPlayback(full = false) {
+  const r = await spotify("web", `${API}/me/player${full ? "" : "/currently-playing"}?additional_types=track,episode`);
+  if (r.status === 204 || (r.status === 200 && !r.body.trim())) return null;
+  if (r.status !== 200) throw fail("spotify", `Now playing: HTTP ${r.status}`);
+  const j = JSON.parse(r.body), it = j.item || {};
+  const pb = { title: it.name || "", duration_ms: it.duration_ms || 0, progress_ms: Math.max(0, j.progress_ms || 0), is_playing: !!j.is_playing, device: (j.device && j.device.id) || null };
+  if (it.type === "track") return { ...pb, kind: "track", track_id: it.id ? it.uri : `local:${it.name}`, artists: (it.artists || []).map((a) => String(a.name)), album: (it.album || {}).name || "", art: pickImage((it.album || {}).images) };
+  if (it.type === "episode") return { ...pb, kind: "episode", track_id: it.uri, artists: [(it.show || {}).publisher].filter(Boolean), album: (it.show || {}).name || "", art: pickImage(it.images) };
+  const type = j.currently_playing_type === "ad" ? "ad" : "unknown";
+  return { ...pb, kind: type, track_id: type, artists: [], album: "", art: null };
+}
+// Album art as data URIs (an artifact page can't load remote images), fetched once per track.
+const art = new Map(); // track id -> data URI, or null while loading and after a failure
+async function loadArt(pb) {
+  if (!pb.art || art.has(pb.track_id) || !pb.art.startsWith("https://")) return;
+  art.set(pb.track_id, null);
+  if (art.size > 30) art.delete(art.keys().next().value);
+  try {
+    const r = await desktop.childProcess.exec("/usr/bin/curl -q -K - | /usr/bin/base64", { input: curlConfig(pb.art, { timeout: 8 }) + "fail\n", timeout: 12000 });
+    const b64 = (r.stdout || "").replace(/\s+/g, "");
+    if (!b64 || r.truncated || !/^[A-Za-z0-9+/]+=*$/.test(b64)) return;
+    art.set(pb.track_id, `data:image/jpeg;base64,${b64}`); renderSoon();
+  } catch (e) { console.warn("[live-trans] album art:", e && e.message); }
+}
+// the first track in the queue, for translating it ahead of time
+async function nextQueued() {
+  const r = await spotify("web", `${API}/me/player/queue`);
+  const it = r.status === 200 ? (JSON.parse(r.body).queue || [])[0] : null;
+  return it && it.type === "track" && it.id ? { track_id: it.uri, title: it.name || "", artists: (it.artists || []).map((a) => String(a.name)), album: (it.album || {}).name || "", duration_ms: it.duration_ms || 0 } : null;
+}
+
+/* =====================================================================
+   Lyrics: Spotify's own, else LRCLIB
+   ===================================================================== */
+// lyrics: {status: "loading" | "none"} | {status: "error", kind} | {status: "ok", sync: "line" | "unsynced", language, source, lines: [{start_ms, text}]}
+const NONE = { status: "none" };
+async function spotifyLyrics(id) {
+  const r = await spotify("lyrics", `https://spclient.wg.spotify.com/color-lyrics/v2/track/${id}?format=json&market=from_token`, { headers: { "app-platform": "WebPlayer" } });
+  if (r.status === 404) return NONE;
+  if (r.status !== 200) throw fail("spotify", `Lyrics: HTTP ${r.status}`);
+  const d = JSON.parse(r.body).lyrics || {}, raw = Array.isArray(d.lines) ? d.lines : [];
+  if (!raw.some((l) => String(l.words || "").trim())) return NONE;
+  const synced = d.syncType === "LINE_SYNCED" || d.syncType === "SYLLABLE_SYNCED";
+  const lang = String(d.language || "").toLowerCase();
+  return { status: "ok", sync: synced ? "line" : "unsynced", language: lang && lang !== "z1" ? lang : null, source: "spotify",
+    lines: raw.map((l) => ({ start_ms: synced ? parseInt(l.startTimeMs, 10) || 0 : null, text: String(l.words || "") })) };
+}
+// "[mm:ss.xx] words" lines
+function parseLrc(lrc) {
+  const out = [];
+  for (const raw of String(lrc || "").split("\n")) {
+    const m = /^\[(\d+):(\d+(?:\.\d+)?)\](.*)$/.exec(raw.trim());
+    if (m) out.push({ start_ms: +m[1] * 60000 + Math.round(+m[2] * 1000), text: m[3].trim() });
+  }
+  return out;
+}
+// rough check for English lyrics, for a source that doesn't say
+function looksEnglish(lines) {
+  const common = new Set(["the", "you", "i", "and", "to", "a", "me", "my", "it", "in", "is", "of", "that", "your", "we", "on", "be", "don't", "i'm", "love"]);
+  const words = lines.flatMap((l) => l.text.split(/\s+/)).map((w) => w.replace(/^[^\p{L}\p{N}']+|[^\p{L}\p{N}']+$/gu, "").toLowerCase()).filter(Boolean);
+  if (words.length < 10) return false;
+  const ascii = words.filter((w) => /^[\u0000-\u007f]+$/.test(w)).length, hits = words.filter((w) => common.has(w)).length;
+  return ascii / words.length > .95 && hits / words.length > .15;
+}
+// a name without "(feat. …)", "- Remastered 2011" and similar decorations, letters and digits only
+const plainName = (s) => String(s || "").toLowerCase().split(" - ")[0].split(" (")[0].replace(/[^\p{L}\p{N}]/gu, "");
+async function lrclib(path, query) {
+  const r = await http(`https://lrclib.net/api/${path}?${new URLSearchParams(query)}`, { headers: { "User-Agent": "LiveTrans" } });
+  if (r.status === 404) return null;
+  if (r.status !== 200) throw fail("lyrics", `LRCLIB: HTTP ${r.status}`);
+  return JSON.parse(r.body);
+}
+// The exact lookup (LRCLIB matches title, artist, album and duration); failing that one search, taking only
+// a hit with the same title, the same artist and a duration within 3 s.
+async function lrclibLyrics(meta) {
+  if (!meta.title) return NONE;
+  const artist = meta.artists[0] || "";
+  let c = meta.duration_ms ? await lrclib("get", { track_name: meta.title, artist_name: artist, album_name: meta.album || "", duration: Math.round(meta.duration_ms / 1000) }) : null;
+  if (!c) {
+    const hits = (await lrclib("search", { track_name: meta.title, artist_name: artist })) || [];
+    const same = (Array.isArray(hits) ? hits : []).filter((x) => x && plainName(x.trackName) === plainName(meta.title) && plainName(x.artistName) === plainName(artist)
+      && Math.abs(x.duration * 1000 - meta.duration_ms) <= 3000);
+    c = same.find((x) => x.syncedLyrics) || same[0] || null;
+  }
+  if (!c || c.instrumental) return NONE;
+  let lines = parseLrc(c.syncedLyrics);
+  const sync = lines.length ? "line" : "unsynced";
+  if (!lines.length) lines = String(c.plainLyrics || "").split("\n").map((t) => ({ start_ms: null, text: t.trim() }));
+  if (!lines.some((l) => l.text)) return NONE;
+  return { status: "ok", sync, language: looksEnglish(lines) ? "en" : null, source: "lrclib", lines };
+}
+async function fetchLyrics(id, meta) {
+  const m = /^spotify:track:([A-Za-z0-9]{22})$/.exec(id);
+  let own = null, ownErr = null;
+  if (m && tokens.lyrics) {
+    try { own = await spotifyLyrics(m[1]); }
+    catch (e) { if (errCode(e) === "EPERM") throw e; if (errCode(e) === "needs_login") render(); else ownErr = e; } // lost lyrics login: LRCLIB, and the reconnect banner
+    if (own && own.status === "ok") return own;
+  }
+  let other;
+  try { other = await lrclibLyrics(meta); }
+  catch (e) { if (errCode(e) === "EPERM") throw e; throw ownErr || e; } // even after Spotify's "none": LRCLIB never answered, so it can be tried again
+  if (other.status !== "ok" && ownErr) throw ownErr; // Spotify failed and LRCLIB has nothing: say so, so it can be tried again
+  return other;
+}
+
+/* =====================================================================
+   Translation (claude.use("sample"))
+   ===================================================================== */
+// lines that must come back translated (not empty / "♪" / interlude markers)
+const needsTr = (s) => { const t = String(s || "").trim(); return !!t && !/^[\s♪♫♬♩()[\]\-–—.…*~]*$/.test(t) && !/^[([]?\s*(instrumental|interlude|music)\s*[)\]]?$/i.test(t); };
+// lines with non-Latin script get a romanization
+const nonLatin = (s) => /[^\u0000-ɏḀ-ỿ\s\d\p{P}\p{S}]/u.test(s || "");
+function songHead(meta) {
+  return `Song title: ${JSON.stringify(meta.title || "")}
+Artists: ${(meta.artists || []).join(", ") || "unknown"}
+Language code reported by the lyrics provider: ${meta.language || "unknown"}`;
+}
+const numbered = (texts) => texts.map((t, k) => `${k + 1}. ${t}`).join("\n");
+// answer: line 1 = language name, line 2 = English title, then exactly one English line per lyric line
+function buildTrPrompt(meta, texts) {
+  const n = texts.length;
+  return `You translate song lyrics into natural, faithful English for a karaoke-style lyrics display.
+${songHead(meta)}
+
+${n ? `The lyrics have ${n} lines, numbered here only for reference:\n${numbered(texts)}` : "(no lyrics available; translate only the title)"}
+
+Reply in plain text with exactly ${n + 2} lines and nothing else:
+Line 1: the name of the lyrics' language in English (e.g. Hebrew).
+Line 2: the song title translated into English (keep proper names as-is).${n ? `
+Then ${n} lines: the English translation of lyric line 1, then of lyric line 2, and so on up to lyric line ${n}, one translation per line in the same order.` : ""}
+Do not number the lines, add blank lines, quotes, labels or code fences, or comment on anything. Translate every line on its own line, even repeated lines and fragments, preserving meaning, tone and imagery. This is a translation task for song lyrics the user is listening to.`;
+}
+// numbered on purpose: bare romanized lyrics, line after line, get blocked by the API's output content filter
+// (it reads as reproducing the lyrics); "k. " prefixes get through. unnumber() strips them.
+function buildRomPrompt(meta, texts) {
+  const n = texts.length;
+  return `You romanize song lyrics (write them in Latin script) for a karaoke-style lyrics display.
+${songHead(meta)}
+
+The lyrics have ${n} lines:
+${numbered(texts)}
+
+Reply in plain text with exactly ${n} lines and nothing else: for each lyric line k from 1 to ${n}, in order, write "k. " followed by its Latin-script romanization, using the usual romanization for the language (e.g. Hepburn for Japanese). Keep words already in Latin script as they are.
+No blank lines, labels, code fences, translation or commentary.`;
+}
+// feeds each completed (\n-terminated) non-blank line of a growing text to onLine(line, k); end() flushes the last one
+function lineStream(onLine) {
+  let off = 0, k = 0;
+  const take = (ln) => { ln = ln.trim(); if (!ln || /^```/.test(ln)) return; onLine(ln, k++); };
+  return {
+    feed(text) { let i; while ((i = text.indexOf("\n", off)) !== -1) { take(text.slice(off, i)); off = i + 1; } },
+    end(text) { this.feed(text); take(text.slice(off)); off = text.length; return k; },
+  };
+}
+// strips the expected "k. " / "k) " prefix: required in romanization answers, defensive in translations
+const unnumber = (s, k) => s.replace(new RegExp(`^${k}\\s*[.)]\\s+`), "");
+const SAMPLE_OFF = /^(sampling_disabled|not_declared|capability_disabled|capability_removed)$/;
+
+/* =====================================================================
+   Per-track work: lyrics, then the translation (cached, or from Claude)
+   ===================================================================== */
+// translation: {status: "pending"} | {status: "translating" | "done", title, source_language, lines: [{text, romanization} | null]}
+//   | {status: "not_needed", title} | {status: "error", kind: "consent" | "off" | "quota" | "refused" | "other", title, source_language}
+const work = new Map();       // track id -> {track_id, meta, background, deferred, lyrics, translation}
+const prefetched = new Set(); // tracks whose next-in-queue was already looked at
+let consentNeeded = false, sampleOff = false, sampleWorked = false;
+// One cache file per track, {sig, tr}. sig names the exact lyric lines: a track's lyrics can change (LRCLIB one
+// day, Spotify's own the next), and a translation must never land on other lines.
+const cacheFile = (id) => { const m = /^spotify:track:([A-Za-z0-9]{22})$/.exec(id); return m ? `${CACHE_DIR}/translations/${m[1]}.json` : null; };
+const changed = (w) => { if (w.track_id === trackId) renderSoon(); };
+// forgets a track's work and cancels its Claude calls; seeing the track again starts over
+function dropWork(id) { const x = work.get(id); if (!x) return; work.delete(id); if (x.stop) x.stop(); }
+const unfinished = (x) => x.lyrics.status === "loading" || x.translation.status === "pending" || x.translation.status === "translating";
+
+function startWork(id, meta, background = false) {
+  const w = { track_id: id, background, deferred: false, lyrics: { status: "loading" }, translation: { status: "pending" },
+    meta: { title: meta.title || "", artists: meta.artists || [], album: meta.album || "", duration_ms: meta.duration_ms || 0 } };
+  work.set(id, w);
+  for (const k of [...work.keys()]) { if (work.size <= 24) break; if (k !== id && k !== trackId) dropWork(k); }
+  runWork(w).catch((e) => console.error(e));
+  return w;
+}
+async function runWork(w) {
+  const live = () => work.get(w.track_id) === w;
+  let L;
+  try { L = await fetchLyrics(w.track_id, w.meta); }
+  catch (e) {
+    if (!live()) return;
+    const c = errCode(e);
+    console.warn("[live-trans] lyrics failed:", c, e && e.message);
+    if (c === "EPERM") { work.delete(w.track_id); return lostPermission(); }
+    if (c === "needs_login") { work.delete(w.track_id); render(); return; } // starts again after signing in
+    w.lyrics = { status: "error", kind: c === "network" || c === "rate_limited" ? c : "other" };
+    return changed(w);
+  }
+  if (!live()) return;
+  w.lyrics = L;
+  if (L.status === "ok" && L.language === "en") { w.translation = { status: "not_needed", title: w.meta.title }; return changed(w); }
+  changed(w);
+  const file = cacheFile(w.track_id), cached = file ? await readJson(file).catch(() => null) : null;
+  if (!live()) return;
+  if (cached && cached.sig === lyricSig(L) && cached.tr && (cached.tr.status === "done" || cached.tr.status === "not_needed")) { w.translation = cached.tr; return changed(w); }
+  if (sampleOff) w.translation = { status: "error", kind: "off" };
+  else if (w.background && !sampleWorked) w.deferred = true; // never trigger Claude's consent prompt from the background
+  else if (consentNeeded) w.translation = { status: "error", kind: "consent" };
+  else return translate(w);
+  changed(w);
+}
+// the song became the current one
+function foreground(w) {
+  w.background = false;
+  if (!w.deferred) return;
+  w.deferred = false;
+  if (consentNeeded) w.translation = { status: "error", kind: "consent" };
+  else translate(w).catch((e) => console.error(e));
+}
+// From a click ("Try again" / "Start translating"), so a consent prompt comes from a user gesture.
+// Lyrics that already loaded stay on screen; only the translation is redone.
+function retryTrack() {
+  const id = trackId, w = work.get(id);
+  if (!w || !playback) return;
+  consentNeeded = false;
+  if (w.lyrics.status === "ok" || w.lyrics.status === "none") {
+    if (w.translation.status === "translating") return;
+    w.background = false; w.deferred = false;
+    if (sampleOff) w.translation = { status: "error", kind: "off", title: w.translation.title || null };
+    else translate(w, true).catch((e) => console.error(e));
+  } else startWork(id, playback);
+  render();
+}
+// fresh: skip sample()'s 5-minute replay of an identical request (a retry must not get the same bad answer back)
+async function translate(w, fresh = false) {
+  const L = w.lyrics;
+  const lines = L.status === "ok" ? L.lines : [];
+  const meta = { ...w.meta, language: L.language };
+  const prev = w.translation || {}; // a retry keeps the title an earlier attempt already translated
+  const tr = { status: "translating", title: prev.title || null, source_language: prev.source_language || (L.language ? (LANG_NAMES[L.language] || null) : null), lines: lines.map(() => null) };
+  w.translation = tr;
+  const gen = (w.trGen = (w.trGen || 0) + 1); // a later translate() of this track supersedes this one
+  const live = () => w.trGen === gen && work.get(w.track_id) === w;
+  // only real lyric lines go to Claude: answer line k maps back to lines[idx[k]] (romanization: lines[ridx[k]])
+  const idx = lines.map((_, i) => i).filter((i) => needsTr(lines[i].text));
+  const ridx = idx.filter((i) => nonLatin(lines[i].text));
+  const text = lines.map((l, i) => (idx.includes(i) ? null : "")); // null = not translated yet
+  let rom = lines.map(() => null);
+  let english = false, done = null, romOk = false;
+  // while translating, tr.lines shows what has arrived; after that, romanization still streaming goes into `done`
+  const put = (i) => {
+    if (done) done.lines[i].romanization = rom[i];
+    else tr.lines[i] = text[i] === null && rom[i] === null ? null : { text: text[i], romanization: rom[i] };
+    changed(w);
+  };
+  lines.forEach((_, i) => put(i));
+  // romanization is only cached once its call came back complete
+  const saveDone = () => saveTranslation(w, romOk ? done : { ...done, lines: done.lines.map((x) => ({ text: x.text, romanization: null })) });
+  const ac = new AbortController(), rac = new AbortController();
+  if (w.stop) w.stop(); // an earlier attempt's calls
+  w.stop = () => { ac.abort(); rac.abort(); };
+  const opts = { model: MODEL, modelTier: "complex", effort: "low", ...(fresh ? { cache: false } : {}) };
+
+  // romanization: a separate call in parallel; any failure or wrong line count just means no romanization
+  const romanize = async () => {
+    if (!ridx.length) return;
+    const fill = (ln, k) => { if (k < ridx.length && live()) { const i = ridx[k]; const r = unnumber(ln, k + 1); rom[i] = r && r !== String(lines[i].text).trim() ? r : null; put(i); } };
+    const ls = lineStream(fill);
+    const drop = () => { rom = lines.map(() => null); if (live()) lines.forEach((_, i) => put(i)); };
+    let res;
+    try { res = await sample(buildRomPrompt(meta, ridx.map((i) => lines[i].text)), { ...opts, signal: rac.signal, onText: ({ text: t }) => { if (typeof t === "string") ls.feed(t); } }); }
+    catch (e) { if (errCode(e) !== "cancelled") console.warn("[live-trans] romanization failed:", errCode(e), e && e.message); drop(); return; }
+    const n = ls.end((res && res.text) || "");
+    if (!live()) return;
+    if (n !== ridx.length) { console.warn(`[live-trans] romanization returned ${n} lines for ${ridx.length}; skipping it:`, ((res && res.text) || "").slice(0, 400)); drop(); return; }
+    romOk = true;
+    if (done && w.translation === done) saveDone(); // translation finished first: save again with it
+  };
+  const romP = romanize().catch((e) => console.warn("[live-trans] romanization:", e));
+
+  // translation: line 1 language, line 2 title, then one line per entry of idx
+  const ask = async (again) => {
+    let off = false; // the answer doesn't open with a language name, so it isn't the format asked for (a refusal): show none of it
+    const fill = (ln, k) => {
+      if (!live() || off) return;
+      if (k === 0) {
+        const lang = ln.replace(/^(source\s+)?language\s*:\s*/i, "").replace(/[.\s]+$/, "");
+        if (!/^\p{L}[\p{L} ,/&'()-]{1,39}$/u.test(lang) || lang.split(/\s+/).length > 3) { off = true; return; }
+        tr.source_language = lang;
+        if (/^english$/i.test(lang) && !lines.some((l) => isRtl(l.text))) { english = true; ac.abort(); rac.abort(); }
+      } else if (k === 1) { const t = ln.replace(/^(english\s+)?title\s*:\s*/i, ""); if (t) tr.title = t; }
+      else if (k - 2 < idx.length) { const i = idx[k - 2]; text[i] = unnumber(ln, k - 1); put(i); return; }
+      changed(w);
+    };
+    const ls = lineStream(fill);
+    const res = await sample(buildTrPrompt(meta, idx.map((i) => lines[i].text)), { ...opts, ...(again ? { cache: false } : {}), signal: ac.signal, onText: ({ text: t }) => { if (typeof t === "string") ls.feed(t); } });
+    const n = off ? -1 : ls.end((res && res.text) || "") - 2;
+    if (n !== idx.length) console.warn(`[live-trans] translation returned ${off ? "no translation" : n + " lines"} for ${idx.length}:`, ((res && res.text) || "").slice(0, 400));
+    return { res, n };
+  };
+  try {
+    let { res, n } = await ask();
+    sampleWorked = true;
+    if (n !== idx.length) {
+      if (!live()) return;
+      ({ res, n } = await ask(true)); // asks again once
+      if (n !== idx.length) throw fail(n <= 0 && idx.length ? "refused" : "incomplete", `Claude returned ${Math.max(0, n)} translated lines instead of ${idx.length}.`);
+    }
+    if (!live()) return;
+    done = { status: "done", title: tr.title || meta.title, source_language: tr.source_language, lines: lines.map((_, i) => ({ text: text[i] || "", romanization: rom[i] })), model: (res && res.modelApplied) || MODEL };
+    w.translation = done;
+    saveDone();
+  } catch (e) {
+    rac.abort();
+    if (!live()) return;
+    if (english) { w.translation = { status: "not_needed", title: meta.title }; saveTranslation(w, w.translation); return changed(w); }
+    const code = errCode(e);
+    console.warn("[live-trans] translation failed:", code, e && e.message);
+    if (code === "not_granted") consentNeeded = true;
+    if (SAMPLE_OFF.test(code)) sampleOff = true;
+    const kind = code === "not_granted" ? "consent" : code === "rate_limited" ? "quota" : code === "refused" ? "refused" : SAMPLE_OFF.test(code) ? "off" : "other";
+    w.translation = { status: "error", kind, title: tr.title, source_language: tr.source_language };
+  }
+  changed(w);
+  await romP;
+}
+function saveTranslation(w, tr) {
+  const file = cacheFile(w.track_id);
+  if (!file || work.get(w.track_id) !== w) return;
+  writeJson(file, { sig: lyricSig(w.lyrics), tr }).catch((e) => console.warn("[live-trans] couldn't save the translation:", e && e.message));
+}
+// once the current song is translated, quietly get the next one in the queue ready
+async function prefetch(curId) {
+  if (prefetched.has(curId) || consentNeeded || sampleOff) return;
+  prefetched.add(curId);
+  if (prefetched.size > 200) prefetched.delete(prefetched.values().next().value);
+  const next = await nextQueued().catch(() => null);
+  if (next && next.track_id !== curId && !work.has(next.track_id)) startWork(next.track_id, next, true);
+}
+
+/* =====================================================================
+   Preferences
+   ===================================================================== */
+const prefs = { o: true, t: true, r: true, scale: 1 };
+try { Object.assign(prefs, JSON.parse(localStorage.getItem("live-trans.prefs") || "{}")); } catch {}
+function savePrefs() { try { localStorage.setItem("live-trans.prefs", JSON.stringify(prefs)); } catch {} }
+let toastTimer;
+function toast(msg, ms = 1400) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), ms); }
+function applyPrefs() {
+  document.documentElement.style.setProperty("--scale", prefs.scale);
+  $("#c-o").setAttribute("aria-pressed", prefs.o); $("#c-t").setAttribute("aria-pressed", prefs.t); $("#c-r").setAttribute("aria-pressed", prefs.r);
+  const L = $("#lyrics");
+  L.classList.toggle("hide-o", !prefs.o); L.classList.toggle("hide-t", !prefs.t); L.classList.toggle("hide-r", !prefs.r);
+  requestAnimationFrame(() => scrollToCurrent(true));
+}
+function togglePref(k) {
+  prefs[k] = !prefs[k];
+  if (!prefs.o && !prefs.t) prefs[k === "o" ? "t" : "o"] = true; // never hide everything
+  savePrefs(); applyPrefs();
+  toast({ o: "Original", t: "Translation", r: "Romanization" }[k] + (prefs[k] ? " on" : " off"));
+}
+function bump(d) { prefs.scale = Math.min(1.6, Math.max(.7, Math.round((prefs.scale + d) * 10) / 10)); savePrefs(); applyPrefs(); toast(`Text size ${Math.round(prefs.scale * 100)}%`); }
+for (const k of ["o", "t", "r"]) $("#c-" + k).addEventListener("click", () => togglePref(k));
+$("#c-plus").addEventListener("click", () => bump(.1));
+$("#c-minus").addEventListener("click", () => bump(-.1));
+addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  if (!builtKey) return; // shortcuts only apply to the lyrics view
+  const k = e.key.toLowerCase();
+  if (k === "t" || k === "o" || k === "r") togglePref(k);
+  else if (k === "+" || k === "=") bump(.1);
+  else if (k === "-" || k === "_") bump(-.1);
+  else if (k === "escape") { pinned = -1; follow(true); }
+});
+
+/* =====================================================================
+   App state, polling
+   ===================================================================== */
+let phase = "boot";            // boot | outside | permission | running
+let installState = null;       // outside the app: "available" | "installed" | "unavailable" | "not-mac"
+let perm = null;               // full-access state while phase is "permission"
+let playback = null, polled = false;
+let pollErr = null;            // "network" | "rate_limited" | "spotify" while now-playing requests fail
+let trackId = null, track = null; // the current song and its work entry
+let clock = { base: 0, at: 0, playing: false, dur: 0, id: null };
+let builtKey = null;           // what the lyrics DOM was built for
+let lineEls = [], starts = [];
+let curIdx = -2, pinned = -1;
+let following = true, userScrollAt = 0;
+let lastArt = null;
+let seekHold = null;           // {id, until}: ignore stale Spotify positions right after a click-to-seek
+
+function nowPos() {
+  if (!clock.playing) return clock.base;
+  return Math.min(clock.dur || Infinity, clock.base + (performance.now() - clock.at));
+}
+// `at`: when Spotify reported pb's position (performance.now() time)
+function updateClock(pb, at) {
+  if (!pb) { clock = { base: 0, at, playing: false, dur: 0, id: null }; return; }
+  const same = clock.id === pb.track_id;
+  if (seekHold && (seekHold.id !== pb.track_id || at > seekHold.until)) seekHold = null;
+  if (seekHold && same && Math.abs(pb.progress_ms - nowPos()) > 1500) { clock.playing = pb.is_playing; return; }
+  const back = nowPos() - pb.progress_ms;
+  if (same && pb.is_playing && clock.playing && back > 0 && back < 400) { clock.dur = pb.duration_ms; return; } // ignore small backward jitter
+  clock = { base: pb.progress_ms, at, playing: pb.is_playing, dur: pb.duration_ms, id: pb.track_id };
+}
+
+// One now-playing request at a time, about once a second (slower while the window is hidden).
+let pollGen = 0, wake = null;
+function wakePoll() { if (wake) wake(); }
+async function poll() {
+  const gen = ++pollGen;
+  while (gen === pollGen) {
+    const t0 = performance.now();
+    if (connected()) {
+      try {
+        const pb = await fetchPlayback();
+        if (gen !== pollGen) return;
+        playback = pb; polled = true; pollErr = null;
+        updateClock(pb, (t0 + performance.now()) / 2);
+      } catch (e) {
+        if (gen !== pollGen) return;
+        const c = errCode(e);
+        if (c === "EPERM") return lostPermission();
+        pollErr = c === "needs_login" ? null : c === "network" || c === "rate_limited" ? c : "spotify";
+        if (pollErr === "spotify") console.warn("[live-trans] now playing:", e && e.message);
+      }
+      onPlayback();
+    }
+    await new Promise((r) => { wake = r; setTimeout(r, document.hidden ? 5000 : Math.max(300, 1000 - (performance.now() - t0))); });
+    wake = null;
+  }
+}
+addEventListener("visibilitychange", () => { if (!document.hidden) wakePoll(); });
+function onPlayback() {
+  const pb = connected() ? playback : null;
+  const id = pb && pb.kind === "track" ? pb.track_id : null;
+  if (id !== trackId) {
+    // a new song: only it gets Claude's time. Unfinished work for other songs is dropped and its calls cancelled
+    // (the next-in-queue prefetch starts again once this one is done). A finished translation's romanization may
+    // finish: it is nearly done and gets cached.
+    if (id) for (const [k, x] of [...work]) if (k !== id && unfinished(x)) dropWork(k);
+    trackId = id; pinned = -1; following = true;
+  }
+  if (pb) loadArt(pb);
+  if (id) {
+    const w = work.get(id) || startWork(id, pb);
+    if (w.background) foreground(w);
+    if (w.translation.status === "done" || w.translation.status === "not_needed") prefetch(id);
+  }
+  render();
+}
+// `id`: the song whose line was clicked. Spotify's seek can't name a song, so the player is checked first:
+// a click on lyrics left over from a song that has since changed must not move the new one.
+let seekGen = 0;
+async function seekTo(ms, id) {
+  if (!playback || playback.track_id !== id || pollErr) { toast("Can't seek right now", 2200); return; }
+  const g = ++seekGen, prev = { ...clock };
+  clock = { ...clock, base: ms, at: performance.now() };
+  seekHold = { id, until: performance.now() + 2500 };
+  pinned = -1; following = true; updateHighlight(true);
+  try {
+    const cur = await fetchPlayback(true);
+    if (g !== seekGen) return; // a later click took over
+    if (!cur) throw fail("device");
+    if (cur.track_id !== id) throw fail("moved");
+    const r = await spotify("web", `${API}/me/player/seek?${new URLSearchParams({ position_ms: Math.max(0, Math.round(ms)), ...(cur.device ? { device_id: cur.device } : {}) })}`, { method: "PUT" });
+    if (r.status >= 300) throw fail(r.status === 403 ? "premium" : r.status === 404 ? "device" : "spotify", `Seek: HTTP ${r.status}`);
+    if (g !== seekGen) return;
+    seekHold = { id, until: performance.now() + 2500 };
+    wakePoll();
+  } catch (e) {
+    if (g !== seekGen) return;
+    seekHold = null; if (clock.id === prev.id) clock = prev; updateHighlight(true);
+    if (errCode(e) === "moved") wakePoll();
+    toast({ premium: "Needs Spotify Premium", device: "No active device", moved: "The song changed" }[errCode(e)] || "Couldn't seek", 2200);
+  }
+}
+let renderQueued = false;
+function renderSoon() { if (renderQueued) return; renderQueued = true; requestAnimationFrame(() => { renderQueued = false; render(); }); }
+
+/* =====================================================================
+   Rendering
+   ===================================================================== */
+function setArt(url) {
+  if (url === lastArt) return; lastArt = url;
+  const bg = $("#bg-art");
+  if (!url) { bg.classList.remove("on"); setAccent(null); return; }
+  const img = new Image();
+  img.onload = () => {
+    bg.style.backgroundImage = `url("${url.replace(/["\\\n\r]/g, (c) => "%" + c.charCodeAt(0).toString(16).padStart(2, "0"))}")`; bg.classList.add("on");
+    try { setAccent(extractColors(img)); } catch { setAccent(null); }
+  };
+  img.onerror = () => { bg.classList.remove("on"); setAccent(null); };
+  img.src = url;
+}
+function extractColors(img) {
+  const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(img, 0, 0, 32, 32);
+  const d = g.getImageData(0, 0, 32, 32).data;
+  const buckets = new Map();
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], gg = d[i + 1], b = d[i + 2];
+    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), sat = mx ? (mx - mn) / mx : 0, lum = (mx + mn) / 2;
+    if (lum < 25 || lum > 240) continue;
+    const key = ((r >> 5) << 6) | ((gg >> 5) << 3) | (b >> 5);
+    const w = .2 + sat * sat * 3;
+    const e = buckets.get(key) || { r: 0, g: 0, b: 0, w: 0 };
+    e.r += r * w; e.g += gg * w; e.b += b * w; e.w += w; buckets.set(key, e);
+  }
+  const top = [...buckets.values()].sort((a, b) => b.w - a.w).map((e) => [e.r / e.w, e.g / e.w, e.b / e.w]);
+  if (!top.length) return null;
+  const a = top[0];
+  const b = top.find((x) => Math.abs(x[0] - a[0]) + Math.abs(x[1] - a[1]) + Math.abs(x[2] - a[2]) > 90) || a.map((v) => v * .6);
+  return [lift(a), lift(b, .8)];
+}
+function lift(rgb, target = 1) {
+  // keep the accent readable on a dark background: push lightness to >= ~60%
+  let [r, g, b] = rgb; const mx = Math.max(r, g, b) || 1; const k = Math.max(1, (175 * target) / mx);
+  return [r, g, b].map((v) => Math.round(Math.min(255, v * k)));
+}
+function setAccent(cols) {
+  const s = document.documentElement.style;
+  if (!cols) { s.removeProperty("--accent"); s.removeProperty("--accent2"); return; }
+  s.setProperty("--accent", cols[0].join(", ")); s.setProperty("--accent2", cols[1].join(", "));
+}
+
+function chip(cls, iconName, text, spin) { return h("span", { class: "chip " + (cls || "") }, spin ? h("span", { class: "spin" }) : iconName ? svg(iconName) : null, text); }
+
+function langName(tr, lyr) {
+  return (tr && tr.source_language) || (lyr && lyr.language && (LANG_NAMES[lyr.language] || lyr.language.toUpperCase())) || null;
+}
+
+function render() {
+  const screen = $("#screen"), lv = $("#lyrics-view");
+  const pb = phase === "running" && connected() ? playback : null;
+  track = pb && trackId ? work.get(trackId) || null : null;
+  renderHeader(pb);
+  renderBanners(pb);
+
+  let view = null;
+  if (phase === "boot") view = connectingScreen();
+  else if (phase === "outside") view = outsideScreen();
+  else if (phase === "permission") view = permissionScreen();
+  else if (!connected()) view = loginScreen();
+  else if (!polled) view = connectingScreen();
+  else if (!pb) view = idleScreen();
+  else if (pb.kind !== "track") view = nonTrackScreen(pb);
+  else if (!track || track.lyrics.status === "loading") view = loadingScreen(pb);
+  else if (track.lyrics.status === "none") view = noLyricsScreen(pb, track);
+  else if (track.lyrics.status === "error") view = lyricsErrorScreen(pb, track);
+
+  if (view) {
+    lv.classList.add("hidden"); screen.classList.remove("hidden");
+    const key = view.dataset.key;
+    if (screen.dataset.key !== key) { screen.dataset.key = key; screen.replaceChildren(view); }
+    builtKey = null; lineEls = [];
+    return;
+  }
+  screen.classList.add("hidden"); screen.dataset.key = ""; lv.classList.remove("hidden");
+  renderLyrics(pb, track);
+}
+
+function renderHeader(pb) {
+  const bar = $("#bar");
+  $("#art").classList.toggle("hidden", !pb); $("#meta").classList.toggle("hidden", !pb); $("#prog-wrap").classList.toggle("hidden", !pb);
+  bar.classList.toggle("hidden-meta", !pb); if (!pb) bar.classList.remove("no-art");
+  // keep the toolbar in place (disabled) while lyrics load so the header doesn't jump
+  const lyricsOk = !!(pb && track && track.lyrics.status === "ok");
+  const lyricsSoon = !!(pb && pb.kind === "track" && (!track || track.lyrics.status === "loading"));
+  $("#controls").classList.toggle("hidden", !(lyricsOk || lyricsSoon));
+  $("#controls").classList.toggle("pending", !lyricsOk);
+  for (const b of $("#controls").querySelectorAll(".ctl")) { if (!lyricsOk) b.disabled = true; else if (b.id !== "c-r") b.disabled = false; }
+  // while loading, only the size buttons hold the toolbar's place: the toggles appear once there is a translation (renderLyrics)
+  if (!lyricsOk) { for (const k of ["o", "t", "r"]) $("#c-" + k).classList.add("hidden"); $("#controls").classList.add("minimal"); }
+  if (!pb) { setArt(null); return; }
+  const img = $("#art"), artUrl = art.get(pb.track_id) || null;
+  if (bar.dataset.tid !== pb.track_id) { // crossfade the now-playing block when the track changes
+    const first = !bar.dataset.tid; bar.dataset.tid = pb.track_id;
+    if (!first && !reduceMotion) for (const el of [img, $("#meta")]) { el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap"); }
+  }
+  if (artUrl) {
+    if (img.getAttribute("src") !== artUrl) { img.classList.remove("loaded"); img.onload = () => img.classList.add("loaded"); img.src = artUrl; }
+    if (img.complete && img.naturalWidth) img.classList.add("loaded");
+  }
+  img.classList.toggle("hidden", !artUrl);
+  bar.classList.toggle("no-art", !artUrl);
+  setArt(artUrl);
+  $("#title").textContent = pb.title || "Unknown";
+  const who = pb.artists.join(", ");
+  const album = pb.album && pb.album !== who && pb.album !== pb.title && pb.kind !== "episode" ? pb.album : null;
+  const asig = who + "\u0001" + (album || "");
+  const ae = $("#artists");
+  if (ae.dataset.sig !== asig) { // isolate each part so a Hebrew album name doesn't drag the separator around
+    ae.dataset.sig = asig;
+    ae.replaceChildren(...[h("bdi", {}, who), album ? h("span", { class: "sepdot", "aria-hidden": "true" }, " · ") : null, album ? h("bdi", { class: "album" }, album) : null].filter(Boolean));
+  }
+  const tr = track && track.translation;
+  const tt = tr && tr.title && tr.title.trim() && tr.title.trim().toLowerCase() !== (pb.title || "").trim().toLowerCase() && tr.status !== "not_needed" ? tr.title : null;
+  const tte = $("#title-tr");
+  const titleSoon = !tt && tr && (tr.status === "translating" || tr.status === "pending") && !tr.title && (track.lyrics.status === "ok" || track.lyrics.status === "none");
+  if (titleSoon) { if (!tte.querySelector(".shimmer")) tte.replaceChildren(h("span", { class: "shimmer", style: "width:110px;height:.7em" })); }
+  else if (tte.textContent !== (tt || "") || tte.querySelector(".shimmer")) tte.textContent = tt || "";
+  tte.classList.toggle("hidden", !tt && !titleSoon);
+
+  const chips = [];
+  if (!pb.is_playing) chips.push(chip("", "pause", "Paused"));
+  if (track) {
+    const L = track.lyrics, lang = langName(tr, L);
+    if (tr.status === "not_needed") chips.push(chip("", "globe", lang || "English"));
+    else if (L.status === "ok" || L.status === "none") {
+      if (lang) chips.push(chip("accent", "globe", `${lang} → English`));
+      if (tr.status === "translating") {
+        const real = L.status === "ok" ? L.lines.map((l, i) => [needsTr(l.text), (tr.lines || [])[i]]).filter(([t]) => t) : [];
+        const n = real.filter(([, x]) => x).length, total = real.length;
+        chips.push(total ? h("span", { class: "chip" }, h("span", { class: "spin" }), h("span", { class: "mhide" }, "Translating "), `${n}/${total}`)
+                         : chip("", null, "Translating…", true));
+      } else if (tr.status === "pending" && L.status === "ok") chips.push(chip("", null, "Waiting…", true));
+      else if (tr.status === "error" && tr.kind !== "consent") chips.push(chip("warn", "warn", "No translation"));
+    }
+    if (L.status === "ok" && L.sync === "unsynced") chips.push(chip("", "clock", "Unsynced"));
+  }
+  if (lyricsSoon) chips.push(chip("", null, "Loading lyrics…", true));
+  if (pb.kind === "episode") chips.push(chip("", "mic", "Podcast"));
+  if (pb.kind === "ad") chips.push(chip("", "ad", "Ad"));
+  const ce = $("#chips");
+  const sig = chips.map((c) => c.textContent + c.className).join("|");
+  if (ce.dataset.sig !== sig) { ce.dataset.sig = sig; ce.replaceChildren(...chips); }
+}
+
+// one fixed line per kind of trouble
+const POLL_ERR = { network: "Can't reach Spotify. Retrying…", rate_limited: "Spotify rate limit. Retrying…", spotify: "Spotify error. Retrying…" };
+const TR_ERR = { quota: "Claude usage limit reached.", refused: "Claude declined to translate this.", other: "Translation failed." };
+const LYRICS_ERR = { network: "Check your connection.", rate_limited: "Spotify rate limit. Try again shortly.", other: "" };
+function renderBanners(pb) {
+  const out = [];
+  if (phase === "running" && connected() && pollErr) out.push(h("div", { class: "banner quiet" }, h("span", { class: "spin" }), h("div", { class: "txt" }, h("span", {}, POLL_ERR[pollErr]))));
+  if (phase === "running" && connected() && !tokens.lyrics) { // the lyrics login is gone: LRCLIB only until it's back
+    if (login) out.push(h("div", { class: "banner info" }, h("span", { class: "spin" }), h("div", { class: "txt" }, h("b", {}, "Finish in your browser. ")),
+      h("button", { class: "btn", onclick: () => { login.cancelled = true; login.stop(); } }, "Cancel")));
+    else out.push(h("div", { class: "banner info" }, svg("info"), h("div", { class: "txt" }, h("b", {}, "Spotify lyrics disconnected. "), h("span", {}, loginErr || "Some lyrics may be missing.")),
+      h("button", { class: "btn", onclick: (e) => { e.currentTarget.disabled = true; connectSpotify(); } }, svg("link"), "Reconnect")));
+  }
+  const tr = track && track.translation;
+  if (pb && track && track.lyrics.status === "ok" && tr.status === "error") {
+    const again = (label, cls, icon) => h("button", { class: "btn " + cls, onclick: (e) => { e.currentTarget.disabled = true; retryTrack(); } }, svg(icon), label);
+    if (tr.kind === "consent") out.push(h("div", { class: "banner info" }, svg("spark"), h("div", { class: "txt" }, h("b", {}, "Translate with Claude? "), h("span", {}, "Uses your Claude subscription.")), again("Translate", "accent", "spark")));
+    else if (tr.kind === "off") out.push(h("div", { class: "banner info" }, svg("info"), h("div", { class: "txt" }, h("b", {}, "Translation off. "), h("span", {}, "Claude unavailable."))));
+    else out.push(h("div", { class: "banner soft" }, svg("info"), h("div", { class: "txt" }, h("b", {}, TR_ERR[tr.kind])), again("Retry", "", "retry")));
+  }
+  const el = $("#banners");
+  const sig = out.map((b) => b.className + b.textContent).join("|");
+  if (el.dataset.sig !== sig) { el.dataset.sig = sig; el.replaceChildren(...out); }
+}
+
+function card(icon, title, text, extra, key) {
+  const c = h("div", { class: "card" }, h("div", { class: "icon", html: ICON[icon] }), h("h1", {}, title), text ? h("p", {}, text) : null, extra || null);
+  c.dataset.key = key || icon + title;
+  return c;
+}
+function connectingScreen() {
+  const c = h("div", { class: "card" }, h("div", { class: "eq" }, h("i"), h("i"), h("i"), h("i")), h("h2", {}, "Connecting…"));
+  c.dataset.key = "connecting"; return c;
+}
+function busyBtn(cls, icon, label, fn) {
+  return h("button", { class: "btn " + cls, onclick: async (e) => {
+    const b = e.currentTarget; if (b.disabled) return; b.disabled = true;
+    try { await fn(e); } catch (err) { console.error(err); } finally { b.disabled = false; }
+  } }, icon ? svg(icon) : null, label);
+}
+
+/* outside the installed app */
+function outsideScreen() {
+  const st = installState, inst = desktop && desktop.install;
+  let action;
+  if (st === "available") action = busyBtn("primary", "download", "Install app", async () => { const r = await inst.request(); if (r === "installed") installState = "installed"; if (r === "failed") toast("Install failed", 2200); render(); });
+  else if (st === "installed" && inst.open) action = busyBtn("primary", null, "Open app", async () => { const r = await inst.open(); if (r === "failed" || r === "unavailable") toast("Couldn't open app", 2200); });
+  else if (st === "installed") action = h("p", { class: "fine strong" }, "Installed. Open Live Trans from your apps.");
+  else if (st === "not-mac") action = h("p", { class: "fine strong" }, "macOS only.");
+  else action = h("p", { class: "fine strong" }, "Open this page in the Claude desktop app and choose Install as app.");
+  return card("music", "Live Trans",
+    "Synced Spotify lyrics with live English translations.",
+    [action, h("p", { class: "fine" }, "Requires macOS and Spotify Premium.")], "outside" + st);
+}
+/* full access: ask, or send them to the app's permissions */
+function permissionScreen() {
+  const ask = perm === "prompt";
+  const btn = busyBtn("primary", "shield", ask ? "Allow access" : "Open permissions", async () => {
+    try { await (ask ? desktop.permissions.request(["full-access"]) : desktop.permissions.manage()); } catch (e) { console.warn("[live-trans] permissions:", e && e.message); }
+    await checkPermission();
+  });
+  return card("shield", "Full access needed",
+    "Needed to reach Spotify and cache logins and translations locally.",
+    [h("div", { class: "actions" }, btn), ask ? null : h("p", { class: "fine strong" }, "Turn on full access in permissions.")], "perm" + ask);
+}
+function loginScreen() {
+  const extra = [];
+  if (login) {
+    extra.push(h("div", { class: "actions" }, h("button", { class: "btn primary", disabled: true }, h("span", { class: "spin dark" }), "Waiting for Spotify…"),
+      h("button", { class: "btn", onclick: () => { login.cancelled = true; login.stop(); } }, "Cancel")));
+    extra.push(h("p", { class: "fine strong" }, "Finish in your browser.",
+      login.url ? [" ", h("a", { href: login.url, target: "_blank", rel: "noopener" }, "Open link")] : null));
+  } else extra.push(h("button", { class: "btn primary", onclick: () => connectSpotify() }, svg("link"), "Connect Spotify"));
+  if (loginErr) extra.push(h("p", { class: "fine errtxt" }, loginErr));
+  extra.push(h("p", { class: "fine" }, "Spotify asks twice: playback, then lyrics."));
+  return card("music", "Connect Spotify", null, extra,
+    "login" + !!login + ((login && login.url) || "") + (loginErr || ""));
+}
+function idleScreen() {
+  const c = card("speaker", "Nothing playing",
+    "Play a song on Spotify.",
+    h("div", { class: "eq idle" }, h("i"), h("i"), h("i"), h("i")));
+  c.dataset.key = "idle"; return c;
+}
+const bigArt = (url, cls, icon) => url ? h("img", { onload: (e) => e.currentTarget.classList.add("loaded"), class: "big-art" + cls, src: url, alt: "" }) : h("div", { class: "icon", html: ICON[icon] });
+function nonTrackScreen(pb) {
+  const ep = pb.kind === "episode", url = art.get(pb.track_id) || null;
+  const c = h("div", { class: "card" }, bigArt(url, "", ep ? "mic" : "ad"),
+    h("h1", { dir: "auto" }, ep ? "Podcast" : pb.kind === "ad" ? "Ad" : "Not a song"),
+    h("p", {}, ep ? "No lyrics for podcasts." : "Waiting for music."));
+  c.dataset.key = "nt" + pb.track_id + !!url; return c;
+}
+function loadingScreen(pb) {
+  const c = h("div", { class: "card" }, h("div", { class: "skeleton" }, ...[72, 54, 80, 46, 64].map((w) => h("span", { class: "shimmer", style: `--w:${w}%;width:${w}%` }))),
+    h("p", { class: "fine" }, "Loading lyrics…"));
+  c.dataset.key = "loading" + pb.track_id; return c;
+}
+function noLyricsScreen(pb, t) {
+  const tr = t.translation, url = art.get(pb.track_id) || null;
+  const tt = tr.title && tr.title.toLowerCase() !== (pb.title || "").toLowerCase() ? tr.title : null;
+  const c = h("div", { class: "card" }, bigArt(url, pb.is_playing ? " breathe" : "", "wave"),
+    h("h1", { dir: "auto" }, pb.title || ""),
+    tt ? h("h2", { dir: "auto" }, "“" + tt + "”") : (tr.status === "translating" ? h("h2", {}, h("span", { class: "shimmer", style: "width:180px" })) : null),
+    h("p", { dir: "auto", style: "margin-bottom:14px" }, pb.artists.join(", ")),
+    h("div", { class: "eq" + (pb.is_playing ? "" : " still") }, h("i"), h("i"), h("i"), h("i")),
+    h("p", { class: "fine" }, "No lyrics found."));
+  c.dataset.key = "none" + pb.track_id + (tt || "") + pb.is_playing + tr.status + !!url; return c;
+}
+function lyricsErrorScreen(pb, t) {
+  return card("warn", "Couldn't load lyrics", LYRICS_ERR[t.lyrics.kind], busyBtn("", "retry", "Retry", () => retryTrack()), "lerr" + pb.track_id + t.lyrics.kind);
+}
+
+/* ---------------- lyrics ---------------- */
+function renderLyrics(pb, t) {
+  const L = t.lyrics, tr = t.translation, box = $("#lyrics");
+  const unsynced = L.sync !== "line" || !L.lines.some((l) => l.start_ms != null);
+  const key = t.track_id + "|" + unsynced + "|" + L.lines.length;
+  const noTrans = tr.status === "not_needed" || (tr.status === "error" && tr.kind === "off");
+  if (builtKey !== key) {
+    builtKey = key; curIdx = -2;
+    box.className = ""; if (!reduceMotion) { void box.offsetWidth; box.classList.add("enter"); } box.classList.toggle("unsynced", unsynced); box.classList.toggle("side", unsynced);
+    box.classList.toggle("no-trans", noTrans); applyPrefs();
+    const kids = [];
+    if (unsynced) kids.push(h("div", { class: "lyrics-note" }, svg("clock"), h("span", {}, "Unsynced lyrics — position is approximate.")));
+    const songRtl = L.lines.filter((l) => isRtl(l.text)).length > L.lines.length / 3;
+    lineEls = L.lines.map((l, i) => {
+      const text = (l.text || "").trim();
+      if (!text || /^[♪♫\s]+$/.test(text)) return h("div", { "data-i": i, class: "line gap" + (songRtl ? " rtl" : ""), dir: songRtl ? "rtl" : "ltr" }, h("div", { class: "dots-row" }, h("span", { class: "dots" }, h("i"), h("i"), h("i"))));
+      const seekable = !unsynced && l.start_ms != null;
+      const el = h("div", { class: "line" + (isRtl(text) ? " rtl" : "") + (seekable ? " seekable" : ""), "data-i": i, title: seekable ? `Play from ${fmt(l.start_ms)}` : null },
+        h("div", { class: "t", dir: "auto" }), h("div", { class: "o", dir: "auto" }, text), h("div", { class: "r", dir: "auto" }));
+      if (seekable) el.addEventListener("click", () => { if (!getSelection().toString()) seekTo(l.start_ms, t.track_id); });
+      else el.addEventListener("click", () => { pinned = pinned === i ? -1 : i; updateHighlight(true); });
+      return el;
+    });
+    kids.push(...lineEls);
+    kids.push(h("div", { class: "lyrics-end" }, "· end ·"));
+    box.replaceChildren(...kids);
+    starts = L.lines.map((l) => l.start_ms);
+    $("#lyrics-scroll").scrollTop = 0;
+    following = true;
+  }
+  box.classList.toggle("no-trans", noTrans);
+  box.classList.toggle("paused", !pb.is_playing);
+  // fill translations / romanization in place
+  const tl = tr.lines || [];
+  lineEls.forEach((el, i) => {
+    if (el.classList.contains("gap")) return;
+    const te = el.querySelector(".t"), re = el.querySelector(".r");
+    const x = tl[i];
+    let want;
+    if (noTrans) want = "";
+    else if (x && x.text != null) want = x.text && x.text.trim().toLowerCase() !== (L.lines[i].text || "").trim().toLowerCase() ? x.text : "";
+    else if (tr.status === "translating" || tr.status === "pending") want = null; // shimmer
+    else want = "";
+    const sig = want === null ? "\u0000" : want;
+    if (te.dataset.sig !== sig) {
+      const wasShimmer = te.dataset.sig === "\u0000";
+      te.dataset.sig = sig;
+      if (want === null) te.replaceChildren(h("span", { class: "shimmer", style: `--w:${40 + ((i * 37) % 45)}%` }));
+      else { te.textContent = want; if (wasShimmer && want) { te.classList.remove("fresh"); void te.offsetWidth; te.classList.add("fresh"); } }
+    }
+    const rom = x && x.romanization && !noTrans ? x.romanization : "";
+    if (re.textContent !== rom) re.textContent = rom;
+  });
+  const hasRom = tl.some((x) => x && x.romanization);
+  // keep the Romanized toggle's slot while a non-Latin song is still translating, so the toolbar doesn't jump
+  const inFlight = tr.status === "translating" || tr.status === "pending";
+  const showR = !noTrans && (hasRom || (inFlight && L.lines.some((l) => nonLatin(l.text))));
+  const hasTrans = !noTrans && (inFlight || tl.some((x) => x && x.text));
+  $("#c-r").classList.toggle("hidden", !showR);
+  $("#c-r").disabled = !hasRom;
+  $("#c-t").classList.toggle("hidden", !hasTrans);
+  $("#c-o").classList.toggle("hidden", !hasTrans);
+  $("#controls").classList.toggle("minimal", !hasTrans);
+}
+
+function currentIndex() {
+  if (!lineEls.length) return -1;
+  const pos = nowPos();
+  const box = $("#lyrics");
+  if (box.classList.contains("unsynced")) {
+    if (!clock.dur) return -1;
+    return Math.min(lineEls.length - 1, Math.floor((pos / clock.dur) * lineEls.length * 1.05));
+  }
+  let lo = -1;
+  for (let i = 0; i < starts.length; i++) { if (starts[i] != null && starts[i] <= pos + 150) lo = i; else if (starts[i] != null) break; }
+  return lo;
+}
+function updateHighlight(force) {
+  const idx = currentIndex();
+  if (idx === curIdx && !force) return;
+  const changed = idx !== curIdx; curIdx = idx;
+  const unsynced = $("#lyrics").classList.contains("unsynced");
+  lineEls.forEach((el, i) => {
+    el.classList.toggle(unsynced ? "approx" : "cur", i === idx);
+    if (!unsynced) el.classList.toggle("past", i < idx);
+    el.classList.toggle("pinned", i === pinned);
+  });
+  if (changed) scrollToCurrent(false);
+}
+function scrollToCurrent(instant) {
+  if (!following || !lineEls.length) return;
+  const sc = $("#lyrics-scroll");
+  const unsynced = $("#lyrics").classList.contains("unsynced");
+  let el = lineEls[curIdx];
+  if (!el) { if (unsynced || curIdx < 0) { sc.scrollTo({ top: 0, behavior: instant || reduceMotion ? "auto" : "smooth" }); } return; }
+  const top = el.offsetTop - sc.clientHeight * (unsynced ? .5 : .4) + el.offsetHeight / 2;
+  sc.scrollTo({ top: Math.max(0, top), behavior: instant || reduceMotion ? "auto" : "smooth" });
+}
+function follow(on) {
+  following = on; $("#follow").classList.toggle("show", !on);
+  if (on) { scrollToCurrent(false); }
+}
+function userScrolled() {
+  userScrollAt = performance.now();
+  if (following && lineEls.length) follow(false);
+}
+const sc = $("#lyrics-scroll");
+sc.addEventListener("wheel", userScrolled, { passive: true });
+sc.addEventListener("touchmove", userScrolled, { passive: true });
+sc.addEventListener("keydown", userScrolled);
+$("#follow").addEventListener("click", () => follow(true));
+addEventListener("resize", () => scrollToCurrent(true));
+
+function tick() {
+  if (phase === "running" && connected() && playback && clock.dur) {
+    const p = nowPos();
+    $("#progress-fill").style.transform = `scaleX(${Math.min(1, p / clock.dur)})`;
+    const tc = fmt(p); if ($("#t-cur").textContent !== tc) $("#t-cur").textContent = tc;
+    const td = fmt(clock.dur); if ($("#t-dur").textContent !== td) $("#t-dur").textContent = td;
+  }
+  if (!following && performance.now() - userScrollAt > 8000 && lineEls.length) follow(true);
+  if (builtKey && lineEls.length) updateHighlight(false);
+  requestAnimationFrame(tick);
+}
+
+/* =====================================================================
+   Window, icon, boot
+   ===================================================================== */
+function drawIcon() {
+  const S = 256, c = document.createElement("canvas"); c.width = c.height = S; const g = c.getContext("2d");
+  const rr = (x, y, w, hh, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + hh, r); g.arcTo(x + w, y + hh, x, y + hh, r); g.arcTo(x, y + hh, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  // macOS-style tile: 80% of the canvas with a soft shadow
+  const m = 26, w = S - 2 * m;
+  g.save(); g.shadowColor = "rgba(0,0,0,.35)"; g.shadowBlur = 14; g.shadowOffsetY = 5;
+  const bg = g.createLinearGradient(m, m, m + w, m + w); bg.addColorStop(0, "#26234a"); bg.addColorStop(1, "#0d0c18");
+  rr(m, m, w, w, 46); g.fillStyle = bg; g.fill(); g.restore();
+  g.save(); rr(m, m, w, w, 46); g.clip();
+  const glow = g.createRadialGradient(m + 30, m + 20, 0, m + 30, m + 20, 190); glow.addColorStop(0, "rgba(140,170,255,.55)"); glow.addColorStop(1, "rgba(140,170,255,0)");
+  g.fillStyle = glow; g.fillRect(m, m, w, w);
+  const glow2 = g.createRadialGradient(m + w, m + w, 0, m + w, m + w, 170); glow2.addColorStop(0, "rgba(190,110,255,.45)"); glow2.addColorStop(1, "rgba(190,110,255,0)");
+  g.fillStyle = glow2; g.fillRect(m, m, w, w);
+  g.restore();
+  // lyric lines: a bright original line, its translation in accent, dimmer lines around
+  const x0 = m + 38;
+  const bar = (y, len, hh, col) => { rr(x0, y, len, hh, hh / 2); g.fillStyle = col; g.fill(); };
+  bar(m + 44, 92, 12, "rgba(255,255,255,.28)");
+  bar(m + 84, 136, 20, "#ffffff");
+  bar(m + 114, 104, 13, "#a9bcff");
+  bar(m + 150, 120, 12, "rgba(255,255,255,.28)");
+  bar(m + 172, 74, 10, "rgba(169,188,255,.3)");
+  return c.toDataURL("image/png");
+}
+async function setupWindow() {
+  document.documentElement.classList.add("desktop");
+  try { await desktop.app.dock.setIcon(drawIcon()); } catch (e) { console.warn("[live-trans] dock icon:", e && e.message); }
+  // the same options on every load: different ones rebuild the window and reload the page
+  try { await desktop.window.setOptions({ titleBarStyle: "hiddenInset", width: 1100, height: 760, minWidth: 380, minHeight: 500 }); }
+  catch (e) { console.warn("[live-trans] window options:", e && e.message); }
+}
+// Reading the state never prompts; asking only ever happens from the button on the permission screen.
+async function checkPermission() {
+  perm = await desktop.permissions.state("full-access").catch(() => "unavailable");
+  if (perm !== "granted") { phase = "permission"; render(); return; }
+  try {
+    tokens.web = await readToken("web"); tokens.lyrics = await readToken("lyrics");
+    await desktop.fs.mkdir(`${CACHE_DIR}/translations`, { recursive: true });
+  } catch (e) {
+    if (errCode(e) === "EPERM") return lostPermission();
+    console.warn("[live-trans] cache folder:", e && e.message); // the app still works; logins and translations may not be kept
+  }
+  phase = "running"; render(); poll();
+}
+// a call was refused although the state read "granted" (or it was taken away while running)
+function lostPermission() { pollGen++; wakePoll(); phase = "permission"; perm = "denied"; render(); }
+addEventListener("focus", () => { if (phase === "permission") checkPermission(); });
+async function boot() {
+  applyPrefs(); render();
+  requestAnimationFrame(tick);
+  const use = (name) => (window.claude && typeof window.claude.use === "function" ? window.claude.use(name).catch(() => null) : Promise.resolve(null));
+  [desktop, sample] = await Promise.all([use("desktop"), use("sample")]);
+  sampleOff = !sample;
+  if (!desktop || !desktop.childProcess) {
+    phase = "outside"; installState = desktop && desktop.install ? await desktop.install.state().catch(() => "unavailable") : "unavailable";
+    return render();
+  }
+  setupWindow();
+  if ((await desktop.os.platform().catch(() => "darwin")) !== "darwin") { phase = "outside"; installState = "not-mac"; return render(); }
+  await checkPermission();
+}
+boot();
+</script>
+</body>
+</html>
